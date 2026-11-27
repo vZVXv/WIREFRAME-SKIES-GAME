@@ -24,7 +24,7 @@ const CAM = {
   hero: null, heroT: 0,
   bossK: 0, bossW: BOSS_W, bossP: new V3(),
   chasePos: new V3(), chaseLook: new V3(), chaseUp: new V3(0, 1, 0), chaseInit: false, curFov: 40, deathAz: 0,
-  lookYaw: 0, lookPitch: 0, padDir: new V3(0, 0, 1), padInit: false,
+  lookYaw: 0, lookPitch: 0, freeBlend: 0, padDir: new V3(0, 0, 1), padInit: false,
 
   transT: 0, transDur: 0, transAnchor: null,
   transPos: new V3(), transLook: new V3(), transOff: new V3(), transLookOff: new V3(),
@@ -187,9 +187,11 @@ const CAM = {
     const freeOn = !!(GAME.freeLook && !GAME.wheelOpen && GAME.takeoverT <= 0);
     const padOn  = !!(!freeOn && GAME.padlock && GAME.target && GAME.target.alive && !GAME.wheelOpen && GAME.takeoverT <= 0);
     const lkRate = dt > 0 ? (1 - Math.exp(-dt * (freeOn ? 18 : 11))) : 1;
+    const fbRate = dt > 0 ? (1 - Math.exp(-dt * (freeOn ? 14 : 9))) : 1;
     this.lookYaw   = lerp(this.lookYaw,   freeOn ? GAME.freeYaw   : 0, lkRate);
     this.lookPitch = lerp(this.lookPitch, freeOn ? GAME.freePitch : 0, lkRate);
-    const hasFreeOff = freeOn || Math.abs(this.lookYaw) > 0.002 || Math.abs(this.lookPitch) > 0.002;
+    this.freeBlend = lerp(this.freeBlend, freeOn ? 1 : 0, fbRate);
+    const hasFreeOff = freeOn || this.freeBlend > 0.005 || Math.abs(this.lookYaw) > 0.002 || Math.abs(this.lookPitch) > 0.002;
     if (!padOn) this.padInit = false;
 
     if (mode === 'cockpit') {
@@ -272,9 +274,9 @@ const CAM = {
     const isClose = mode === 'close';
     const isMouseExp = GAME.ctrlMode === 'mouse_expert';
     const zoomK = 100 / Math.max(50, CFG.zoom);
-    const backD = (isClose ? 21 : 33) * zoomK;
-    const upD = (isClose ? 5.6 : 8.8) * zoomK;
-    const wantFov = (isClose ? 52 : 48) + speedFov;
+    const backD = (isClose ? 11.2 : 34) * zoomK;
+    const upD = (isClose ? 3.25 : 9.0) * zoomK;
+    const wantFov = (isClose ? 46 : 48) + speedFov;
 
     _cv.copy(p.vel);
     if (_cv.lengthSq() > 1) _cv.normalize(); else _cv.copy(p.dir);
@@ -295,33 +297,51 @@ const CAM = {
       _cu.copy(UP);
     }
     if (hasFreeOff) {
-      // Free Look (Hold Alt): smoothly orbit camera around the aircraft without altering flight heading!
+      // Free Look (Hold Alt): true spherical 360° inspection orbit locked directly onto the aircraft!
+      const fb = clamp(this.freeBlend, 0, 1);
+      // Build strictly orthonormal basis (_cf = forward in orbit plane, _ce = right, _cu = up)
       _ce.crossVectors(_cd, _cu);
       if (_ce.lengthSq() < 1e-4) _ce.set(1, 0, 0); else _ce.normalize();
-      const orbitDist = Math.hypot(backD, upD);
+      _cf.crossVectors(_cu, _ce).normalize();
+
+      const rawDist = Math.hypot(backD, upD);
+      const inspectDist = (isClose ? rawDist : rawDist * 0.68) * (GAME.freeZoom || 1);
+      const orbitDist = lerp(rawDist, Math.max(8.5, inspectDist), fb);
       const baseEl = Math.atan2(upD, backD);
-      const pitch = clamp(baseEl - this.lookPitch, -1.15, 1.32);
+      const el = clamp(baseEl - this.lookPitch, -1.24, 1.32);
       const cy = Math.cos(this.lookYaw), sy = Math.sin(this.lookYaw);
-      const cp = Math.cos(pitch), sp = Math.sin(pitch);
-      // Horizontal view axis rotated by lookYaw around _cu
-      _cf.set(0, 0, 0).addScaledVector(_cd, cy).addScaledVector(_ce, -sy).normalize();
-      _co.copy(p.pos)
-        .addScaledVector(_cf, -orbitDist * cp)
-        .addScaledVector(_cu, orbitDist * sp);
-      _cl.copy(p.pos).addScaledVector(_cf, 60).addScaledVector(_cu, 1.5);
+      const cp = Math.cos(el), sp = Math.sin(el);
+
+      // Rotate horizontal orbit axis around _cu (360° seamless orbit around the aircraft)
+      const fx = _cf.x * cy - _ce.x * sy;
+      const fy = _cf.y * cy - _ce.y * sy;
+      const fz = _cf.z * cy - _ce.z * sy;
+      _co.set(
+        p.pos.x - fx * (orbitDist * cp) + _cu.x * (orbitDist * sp),
+        p.pos.y - fy * (orbitDist * cp) + _cu.y * (orbitDist * sp),
+        p.pos.z - fz * (orbitDist * cp) + _cu.z * (orbitDist * sp)
+      );
+      // Look squarely AT the aircraft center (smoothly blending from normal chase look on enter/exit!)
+      const lookFwd = 130 * (1 - fb) * (1 - fb);
+      const lookUp  = lerp(isClose ? 1.35 : 1.85, 0.25, fb);
+      _cl.set(
+        p.pos.x + _cd.x * lookFwd + _cu.x * lookUp,
+        p.pos.y + _cd.y * lookFwd + _cu.y * lookUp,
+        p.pos.z + _cd.z * lookFwd + _cu.z * lookUp
+      );
     } else if (padOn) {
       // Padlock Camera (V): frame our jet in foreground while smoothly tracking target across the sky!
       _ce.subVectors(GAME.target.pos, p.pos);
       if (_ce.lengthSq() > 1) _ce.normalize(); else _ce.copy(_cd);
       if (!this.padInit || dt <= 0) { this.padDir.copy(_ce); this.padInit = true; }
       else this.padDir.lerp(_ce, 1 - Math.exp(-dt * 8.5)).normalize();
-      const padDist = backD * 1.06;
+      const padDist = Math.max(13.5, backD * 1.08);
       _co.copy(p.pos).addScaledVector(this.padDir, -padDist).addScaledVector(UP, upD * 0.92);
       _cl.copy(p.pos).addScaledVector(this.padDir, 95);
       _cu.copy(UP);
     } else {
       _co.copy(p.pos).addScaledVector(_cd, -backD).addScaledVector(_cu, upD);
-      _cl.copy(p.pos).addScaledVector(_cd, 130).addScaledVector(_cu, 1.8);
+      _cl.copy(p.pos).addScaledVector(_cd, 130).addScaledVector(_cu, isClose ? 1.35 : 1.85);
     }
 
     if (!this.chaseInit || dt <= 0) {
@@ -330,8 +350,13 @@ const CAM = {
       this.chaseUp.copy(_cu);
       this.chaseInit = true;
     } else {
-      const kp = 1 - Math.exp(-dt * 12.5);
-      const kl = 1 - Math.exp(-dt * 17.0);
+      if (hasFreeOff) {
+        // Carry chasePos & chaseLook with aircraft velocity so 360° orbit stays rock-solid centered at Mach 2+
+        this.chasePos.addScaledVector(p.vel, dt);
+        this.chaseLook.addScaledVector(p.vel, dt);
+      }
+      const kp = 1 - Math.exp(-dt * (hasFreeOff ? 24.0 : 12.5));
+      const kl = 1 - Math.exp(-dt * (hasFreeOff ? 28.0 : 17.0));
       const ku = 1 - Math.exp(-dt * (isMouseExp ? 11.5 : 6.5));
       this.chasePos.lerp(_co, kp);
       this.chaseLook.lerp(_cl, kl);

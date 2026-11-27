@@ -168,7 +168,7 @@ const GAME = {
   gBlackout: 0, gRedout: 0, glocT: 0, gDazeT: 0, glocRed: false, glocHiSpd: false, gHeartT: 0, gStrainT: 0,
   sysDmg: { wing: 0, wingSide: 1, engine: 0, hud: 0 },
   sputterT: 0, dmgSmokeT: 0, wingSmokeT: 0, hudGlitchT: 0, hudGlitchAmt: 0,
-  freeLook: false, freeYaw: 0, freePitch: 0, freeLastCX: null, freeLastCY: null, padlock: false,
+  freeLook: false, freeYaw: 0, freePitch: 0, freeZoom: 1.0, freeLastCX: null, freeLastCY: null, padlock: false,
   headX: 0, headY: 0, headZ: 0, recoilZ: 0, tailThreat: 0, tailHunterName: '',
   cockpitRadar:     { valid: false, tl: new V3(), tr: new V3(), bl: new V3(), br: new V3() },
   cockpitLeftMfd:   { valid: false, tl: new V3(), tr: new V3(), bl: new V3(), br: new V3() },
@@ -1203,6 +1203,7 @@ const GAME = {
           this.freeLook = false;
           this.freeYaw = 0; this.freePitch = 0;
           this.freeLastCX = null; this.freeLastCY = null;
+          if (typeof CAM !== 'undefined') CAM.lookYaw = angleWrap(CAM.lookYaw);
         }
       }
       if (e.code === 'Tab' && this.wheelOpen) {
@@ -1274,10 +1275,16 @@ const GAME = {
           this.freeLastCX = e.clientX;
           this.freeLastCY = e.clientY;
         }
-        const sens = 0.0042 * (this.mouseSens / 100);
-        const maxYaw = this.camMode === 'cockpit' ? 2.68 : Math.PI;
-        this.freeYaw = clamp(this.freeYaw - dx * sens, -maxYaw, maxYaw);
-        this.freePitch = clamp(this.freePitch - dy * sens, -1.18, 1.32);
+        const sensX = (this.camMode === 'cockpit' ? 0.0038 : 0.0036) * (this.mouseSens / 100);
+        const sensY = (this.camMode === 'cockpit' ? 0.0030 : 0.0026) * (this.mouseSens / 100);
+        if (this.camMode === 'cockpit') {
+          this.freeYaw = clamp(this.freeYaw - dx * sensX, -2.68, 2.68);
+          this.freePitch = clamp(this.freePitch - dy * sensY, -1.18, 1.32);
+        } else {
+          // External 360° aircraft inspection orbit: unlimited yaw, gentle pitch
+          this.freeYaw -= dx * sensX;
+          this.freePitch = clamp(this.freePitch - dy * sensY, -1.08, 1.24);
+        }
         return;
       }
 
@@ -1296,6 +1303,11 @@ const GAME = {
       if (this.state !== 'play' || this.paused || !this.alive || HUD.controlsOpen || HUD.settingsOpen || (HUD.hangarOpen || HUD.treeOpen || HUD.debugOpen || HUD.dbgAuthOpen) || this.wheelOpen || this.ordCam.active || this.takeoverT > 0) return;
       const raw = e.deltaMode === 1 ? e.deltaY * 33.33 : e.deltaMode === 2 ? e.deltaY * 120 : e.deltaY;
       if (!raw) return;
+      if (this.freeLook && this.camMode !== 'cockpit') {
+        const zStep = clamp(raw / 100, -1.6, 1.6) * 0.09;
+        this.freeZoom = clamp((this.freeZoom || 1) + zStep, 0.55, 1.9);
+        return;
+      }
       // Smooth proportional throttle step: ~3% per standard wheel click, sub-percent on smooth trackpads
       const step = clamp(-raw / 100, -1.6, 1.6) * 0.03;
       this.thrSetting = clamp(this.thrSetting + step, 0.12, 1.35);
