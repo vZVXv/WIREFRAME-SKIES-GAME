@@ -173,6 +173,8 @@ const GAME = {
   cockpitRadar:     { valid: false, tl: new V3(), tr: new V3(), bl: new V3(), br: new V3() },
   cockpitLeftMfd:   { valid: false, tl: new V3(), tr: new V3(), bl: new V3(), br: new V3() },
   cockpitCenterMfd: { valid: false, tl: new V3(), tr: new V3(), bl: new V3(), br: new V3() },
+  cockpitRwrMfd:    { valid: false, tl: new V3(), tr: new V3(), bl: new V3(), br: new V3() },
+  cockpitMeta:      { rwrStyle: 'square', mfdTheme: 'std', acId: 'f16' },
   corridor: { active: false, rolled: false, style: '', gates: [], idx: 0, total: 5, life: 0, clearT: 0, prevPos: new V3(), hasPrev: false },
   beatAcc: 0, beatStep: 0, bossNextKills: 14,
   crashPos: new V3(), feed: [],
@@ -904,7 +906,7 @@ const GAME = {
     this.sputterT = 0; this.dmgSmokeT = 0; this.wingSmokeT = 0; this.hudGlitchT = 0; this.hudGlitchAmt = 0;
     this.freeLook = false; this.freeYaw = 0; this.freePitch = 0; this.freeLastCX = null; this.freeLastCY = null; this.padlock = false;
     this.headX = 0; this.headY = 0; this.headZ = 0; this.recoilZ = 0; this.tailThreat = 0; this.tailHunterName = '';
-    this.cockpitRadar.valid = false;
+    this.cockpitRadar.valid = false; this.cockpitRwrMfd.valid = false;
     this.clearEvasionCorridor();
     this.vortex = [[], []];
     this.feed = [];
@@ -1011,7 +1013,7 @@ const GAME = {
       this.alive = true;
     }
     this.takeoverT = 0; this.takeoverMaxT = 0;
-    this.waterSkim = 0; this.freeLook = false; this.freeYaw = 0; this.freePitch = 0; this.padlock = false; this.gBlackout = 0; this.gRedout = 0; this.glocT = 0; this.gDazeT = 0; this.glocRed = false; this.glocHiSpd = false; this.cockpitRadar.valid = false; this.clearEvasionCorridor(); SFX.silenceLoops();
+    this.waterSkim = 0; this.freeLook = false; this.freeYaw = 0; this.freePitch = 0; this.padlock = false; this.gBlackout = 0; this.gRedout = 0; this.glocT = 0; this.gDazeT = 0; this.glocRed = false; this.glocHiSpd = false; this.cockpitRadar.valid = false; this.cockpitRwrMfd.valid = false; this.clearEvasionCorridor(); SFX.silenceLoops();
     this.state = 'menu';
     if (typeof SQUAD.resetMenuOrbit === 'function') SQUAD.resetMenuOrbit(p0);
     CAM.beginTransition(1.1, p0.pos);
@@ -1037,7 +1039,7 @@ const GAME = {
     this.resetOrdCam(false);
     this.paused = false;
     this.takeoverT = 0; this.takeoverMaxT = 0;
-    this.waterSkim = 0; this.freeLook = false; this.freeYaw = 0; this.freePitch = 0; this.padlock = false; this.gBlackout = 0; this.gRedout = 0; this.glocT = 0; this.gDazeT = 0; this.glocRed = false; this.glocHiSpd = false; this.cockpitRadar.valid = false; this.clearEvasionCorridor(); SFX.silenceLoops();
+    this.waterSkim = 0; this.freeLook = false; this.freeYaw = 0; this.freePitch = 0; this.padlock = false; this.gBlackout = 0; this.gRedout = 0; this.glocT = 0; this.gDazeT = 0; this.glocRed = false; this.glocHiSpd = false; this.cockpitRadar.valid = false; this.cockpitRwrMfd.valid = false; this.clearEvasionCorridor(); SFX.silenceLoops();
     this.state = 'wallpaper';
     SQUAD.planes[0].alive = true;
     SQUAD.planes[0].mode = 'rejoin';
@@ -1815,15 +1817,16 @@ const GAME = {
     this.buffet += (wantBuffet - this.buffet) * Math.min(1, dt * 8);
 
     const pullVortex = this.inSpin || Math.abs(this.gLoad) > 3.5 || Math.abs(this.aoa) > 11.5;
-    const wingSpan = ac.id === 'b2' ? 4.9 : ac.id === 'a10' ? 4.2 : (ac.id === 'su35' || ac.id === 'su57' || ac.id === 'shinden') ? 3.5 : 2.9;
     for (let s = 0; s < 2; s++) {
       const arr = this.vortex[s];
       if (pullVortex) {
         const side = s === 0 ? -1 : 1;
+        const tip = wingLocalXZ(ac, side, 1.0, 0.85);
+        const vx = tip.x * 2.2, vz = tip.z * 2.2;
         arr.unshift({
-          x: p.pos.x + _gmR.x * (wingSpan * side) - p.dir.x * 1.8,
-          y: p.pos.y + _gmR.y * (wingSpan * side) - p.dir.y * 1.8,
-          z: p.pos.z + _gmR.z * (wingSpan * side) - p.dir.z * 1.8,
+          x: p.pos.x + _gmR.x * vx + p.dir.x * vz,
+          y: p.pos.y + _gmR.y * vx + p.dir.y * vz,
+          z: p.pos.z + _gmR.z * vx + p.dir.z * vz,
           a: clamp((Math.abs(this.gLoad) - 3.2) * 0.22 + (Math.abs(this.aoa) - 10) * 0.04 + (this.inSpin ? 0.35 : 0), 0.15, 0.78)
         });
         if (arr.length > 18) arr.pop();
@@ -2597,15 +2600,14 @@ const GAME = {
         const wd = this.sysDmg.wing;
         this.wingSmokeT = lerp(0.13, 0.042, wd);
         const ac = this.aircraft;
-        const wSpan = ac.id === 'b2' ? 4.9 : ac.id === 'a10' ? 4.2 : (ac.id === 'su35' || ac.id === 'su57' || ac.id === 'shinden') ? 3.5 : 2.9;
         const side = this.sysDmg.wingSide || 1;
         _gmR.crossVectors(p0.dir, p0.up);
         if (_gmR.lengthSq() < 1e-4) _gmR.set(1, 0, 0); else _gmR.normalize();
-        const spanFrac = rand(0.45, 0.88);
+        const wp = wingLocalXZ(ac, side, rand(0.32, 0.88), rand(0.28, 0.90));
         _gmP.copy(p0.pos)
-          .addScaledVector(_gmR, wSpan * side * spanFrac)
-          .addScaledVector(p0.dir, -rand(0.4, 1.5))
-          .addScaledVector(p0.up, rand(-0.25, 0.25));
+          .addScaledVector(_gmR, wp.x * 2.2)
+          .addScaledVector(p0.dir, wp.z * 2.2)
+          .addScaledVector(p0.up, rand(-0.18, 0.18));
         const rCol = Math.random();
         GLOW.spawn(_gmP, {
           c: rCol < 0.42 ? PAL.warn : rCol < 0.82 ? PAL.flare : PAL.white,
@@ -2682,6 +2684,7 @@ const GAME = {
     this.cockpitRadar.valid = false;
     this.cockpitLeftMfd.valid = false;
     this.cockpitCenterMfd.valid = false;
+    this.cockpitRwrMfd.valid = false;
     if (this.alive && this.ccip.valid && !this.ordCam.active) this.drawCCIP();
     if (this.alive && !this.ordCam.active) this.drawEvasionCorridor();
     if (this.debugRanges && !this.ordCam.active) this.drawDebugEnemyRanges();
@@ -2726,18 +2729,14 @@ const GAME = {
       if (_gmR.lengthSq() < 1e-4) _gmR.set(1, 0, 0); else _gmR.normalize();
       _gmUp.crossVectors(_gmR, p.dir).normalize();
 
-      // Visual 3D Damaged Wing Indication (trailing ember/smoke streaks & small breach glow)
+      // Visual 3D Damaged Wing Indication (exact glyph wing highlight + exact wing-surface breach & trailing embers)
       if (this.sysDmg.wing > 0.05) {
         const wd = this.sysDmg.wing;
         const side = this.sysDmg.wingSide || 1;
-        const wSpan = ac.id === 'b2' ? 4.9 : ac.id === 'a10' ? 4.2 : (ac.id === 'su35' || ac.id === 'su57' || ac.id === 'shinden') ? 3.5 : 2.9;
+        const sc = 2.2;
         const blinkW = (Math.floor(T * 7) % 2) === 0;
         const wCol = blinkW ? PAL.warn : PAL.flare;
         const wA = clamp(0.55 + wd * 0.45, 0.55, 1.0);
-
-        const midX = wSpan * 0.64 * side, outX = wSpan * 0.96 * side;
-        const zLead = ac.id === 'shinden' ? 0.35 : -0.35;
-        const zTrail = ac.id === 'b2' ? -1.45 : -1.85;
 
         const wPt = (lx, ly, lz, out) => out.set(
           p.pos.x + _gmR.x * lx + _gmUp.x * ly + p.dir.x * lz,
@@ -2745,19 +2744,39 @@ const GAME = {
           p.pos.z + _gmR.z * lx + _gmUp.z * ly + p.dir.z * lz
         );
 
-        // Streaming ember & smoke vector streaks trailing behind the damaged wing
-        const tailLen = (2.2 + wd * 3.8) * (0.82 + Math.sin(T * 46) * 0.18);
-        for (let k = 0; k < 2; k++) {
-          const sx = (k === 0 ? midX : outX * 0.88);
-          const sz = (k === 0 ? zTrail + 0.25 : zTrail);
-          const jit = Math.sin(T * 34 + k * 2.4) * 0.22;
-          wPt(sx, 0.06, sz, _gmP);
-          wPt(sx + jit, 0.15 + jit * 0.5, sz - tailLen * (k === 0 ? 1.0 : 0.72), _gmT);
-          LINES.add(_gmP.x, _gmP.y, _gmP.z, _gmT.x, _gmT.y, _gmT.z, k === 0 ? PAL.flare : PAL.warn, wA * 0.9, 0.04, 1.65);
+        // 1. Exact damaged-wing wireframe overlay directly from GLYPHS[ac.glyph] (100% aligned to any wing sweep!)
+        const gl = GLYPHS[ac.glyph] || GLYPHS.arrow;
+        for (let i = 0; i < gl.length; i += 6) {
+          const x0 = gl[i], y0 = gl[i + 1], z0 = gl[i + 2];
+          const x1 = gl[i + 3], y1 = gl[i + 4], z1 = gl[i + 5];
+          if (!isWingSegment(ac, side, x0, z0, x1, z1)) continue;
+          wPt(x0 * sc, y0 * sc, z0 * sc, _gmP);
+          wPt(x1 * sc, y1 * sc, z1 * sc, _gmT);
+          LINES.add(_gmP.x, _gmP.y, _gmP.z, _gmT.x, _gmT.y, _gmT.z, wCol, wA, wA, 2.15);
         }
-        // Hot-spot glow at wing breach
-        wPt(midX, 0.10, (zLead + zTrail) * 0.5, _gmP);
+
+        // 2. Streaming ember & smoke vector streaks anchored directly on the damaged wing's actual trailing edge
+        const tailLen = (2.2 + wd * 3.8) * (0.82 + Math.sin(T * 46) * 0.18);
+        const emSpans = [0.48, 0.78];
+        for (let k = 0; k < emSpans.length; k++) {
+          const ep = wingLocalXZ(ac, side, emSpans[k], 0.90);
+          const sx = ep.x * sc, sz = ep.z * sc;
+          const jit = Math.sin(T * 34 + k * 2.4) * 0.18;
+          wPt(sx, 0.06, sz, _gmP);
+          wPt(sx + jit, 0.14 + jit * 0.5, sz - tailLen * (k === 0 ? 1.0 : 0.74), _gmT);
+          LINES.add(_gmP.x, _gmP.y, _gmP.z, _gmT.x, _gmT.y, _gmT.z, k === 0 ? PAL.flare : PAL.warn, wA * 0.92, 0.04, 1.65);
+        }
+
+        // 3. Hot-spot breach glow & jagged fracture cross seated squarely on mid-wing surface
+        const bp = wingLocalXZ(ac, side, 0.58, 0.46);
+        const bx = bp.x * sc, bz = bp.z * sc;
+        wPt(bx, 0.10, bz, _gmP);
         GLOW.dot(_gmP, (1.2 + wd * 1.4) * (blinkW ? 1.15 : 0.8) / 9, wCol, wA);
+        const cr = 0.28 + wd * 0.24;
+        wPt(bx - cr, 0.08, bz - cr * 0.6, _gmP); wPt(bx + cr, 0.08, bz + cr * 0.6, _gmT);
+        LINES.add(_gmP.x, _gmP.y, _gmP.z, _gmT.x, _gmT.y, _gmT.z, PAL.warn, wA, wA * 0.6, 1.45);
+        wPt(bx - cr * 0.7, 0.08, bz + cr, _gmP); wPt(bx + cr * 0.7, 0.08, bz - cr, _gmT);
+        LINES.add(_gmP.x, _gmP.y, _gmP.z, _gmT.x, _gmT.y, _gmT.z, PAL.flare, wA, wA * 0.6, 1.35);
       }
 
       // Prandtl-Glauert Transonic Vapor Cone (Mach condensation cloud wrapping the fuselage & wings)

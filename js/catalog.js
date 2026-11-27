@@ -152,6 +152,50 @@ const AIRCRAFT = [
 const AIRCRAFT_BY_ID = {};
 for (const a of AIRCRAFT) AIRCRAFT_BY_ID[a.id] = a;
 
+/* ---- Exact Per-Aircraft Main Wing Geometry (Glyph Space, +X Side) for 3D Damage, Smoke, Vortices & MFD Schematic ---- */
+const WING_GEO = {
+  f16:     { rX: 0.42, rLeadZ: 0.36, rTrailZ: -0.78, tX: 1.40, tLeadZ: -0.45, tTrailZ: -0.82 },
+  mirage:  { rX: 0.36, rLeadZ: 0.56, rTrailZ: -1.18, tX: 1.34, tLeadZ: -1.04, tTrailZ: -1.24 },
+  gripen:  { rX: 0.36, rLeadZ: 0.32, rTrailZ: -1.18, tX: 1.34, tLeadZ: -0.85, tTrailZ: -1.14 },
+  mig31:   { rX: 0.52, rLeadZ: 0.20, rTrailZ: -1.00, tX: 1.34, tLeadZ: -0.75, tTrailZ: -1.05 },
+  f22:     { rX: 0.46, rLeadZ: 0.60, rTrailZ: -0.82, tX: 1.46, tLeadZ: -0.35, tTrailZ: -0.95 },
+  su35:    { rX: 0.54, rLeadZ: 0.45, rTrailZ: -0.78, tX: 1.60, tLeadZ: -0.55, tTrailZ: -0.92 },
+  su57:    { rX: 0.64, rLeadZ: 0.55, rTrailZ: -0.85, tX: 1.64, tLeadZ: -0.45, tTrailZ: -0.95 },
+  shinden: { rX: 0.44, rLeadZ: 0.08, rTrailZ: -0.58, tX: 1.68, tLeadZ:  0.44, tTrailZ:  0.20 },
+  f35:     { rX: 0.46, rLeadZ: 0.62, rTrailZ: -0.76, tX: 1.40, tLeadZ: -0.25, tTrailZ: -0.82 },
+  a10:     { rX: 0.28, rLeadZ: 0.65, rTrailZ: -0.25, tX: 1.98, tLeadZ:  0.48, tTrailZ: -0.18 },
+  f117:    { rX: 0.58, rLeadZ: 0.98, rTrailZ: -0.44, tX: 1.58, tLeadZ: -0.78, tTrailZ: -1.04 },
+  b2:      { rX: 0.58, rLeadZ: 0.96, rTrailZ: -0.48, tX: 2.28, tLeadZ: -0.58, tTrailZ: -0.88 }
+};
+for (const a of AIRCRAFT) a.wingGeo = WING_GEO[a.id] || WING_GEO.f16;
+
+function wingLocalXZ(ac, side, spanFrac, chordFrac, out) {
+  const w = (ac && ac.wingGeo) || WING_GEO.f16;
+  const s = side >= 0 ? 1 : -1;
+  const f = clamp(spanFrac, 0, 1);
+  const c = clamp(chordFrac, 0, 1);
+  const gx = s * lerp(w.rX, w.tX, f);
+  const zl = lerp(w.rLeadZ, w.tLeadZ, f);
+  const zt = lerp(w.rTrailZ, w.tTrailZ, f);
+  const gz = lerp(zl, zt, c);
+  if (out) { out.x = gx; out.z = gz; return out; }
+  return { x: gx, z: gz };
+}
+
+function isWingSegment(ac, side, x0, z0, x1, z1) {
+  const w = (ac && ac.wingGeo) || WING_GEO.f16;
+  const mx = (x0 + x1) * 0.5;
+  const mz = (z0 + z1) * 0.5;
+  const ax = Math.abs(mx);
+  if ((mx * side) <= 0 || ax < w.rX * 0.92) return false;
+  if (Math.max(Math.abs(x0), Math.abs(x1)) < w.rX * 1.05) return false;
+  const f = clamp((ax - w.rX) / Math.max(0.05, w.tX - w.rX), 0, 1);
+  const zl = lerp(w.rLeadZ, w.tLeadZ, f);
+  const zt = lerp(w.rTrailZ, w.tTrailZ, f);
+  return mz >= (zt - 0.16) && mz <= (zl + 0.16);
+}
+
+
 /* ---- 12 Selectable Weapons with Realistic Missile Physics (burnTime, accel, drag, grav, seekerCos, loft, proxR) ---- */
 const WEAPONS = [
   // Guided Missiles
