@@ -71,15 +71,13 @@ Object.assign(HUD, {
     const card = (badge, title, items, accent) => `
       <div class="guide-box${accent ? ' ' + accent : ''}">
         <div class="gb-head"><span class="gb-badge">${badge}</span><strong>${title}</strong></div>
-        <ul>${items.map(t => `<li>${t}</li>`).join('')}</ul>
+        <ul>${items.map(t => `<li data-i18n-html>${t}</li>`).join('')}</ul>
       </div>
     `;
     let html = '';
     if (this.guideTab === 'flight') {
       html = `
-        <div class="guide-lead">
-          Полётная модель сочетает отзывчивое управление мышью с реальной аэродинамикой: <b>тяга, звуковой барьер, перегрузки, сваливание и штопор</b>.
-        </div>
+        <div class="guide-lead" data-i18n-html>Полётная модель сочетает отзывчивое управление мышью с реальной аэродинамикой: <b>тяга, звуковой барьер, перегрузки, сваливание и штопор</b>.</div>
         <div class="guide-grid">
           ${card('УПРАВЛЕНИЕ', 'Два режима мыши и свободный обзор', [
             '<b>Мышь Эксперт (по умолчанию)</b> — свободный 6-DOF пилотаж без автовыравнивания горизонта. Крен полностью на <kbd>A</kbd> / <kbd>D</kbd>, тангаж на <kbd>W</kbd> / <kbd>S</kbd>.',
@@ -107,9 +105,7 @@ Object.assign(HUD, {
       `;
     } else if (this.guideTab === 'combat') {
       html = `
-        <div class="guide-lead">
-          Курсовая пушка активна всегда на <kbd>ЛКМ</kbd>, а подвесное вооружение выбирается клавишами <kbd>1</kbd>–<kbd>5</kbd> (от 1 до 5 пилонов в зависимости от самолёта).
-        </div>
+        <div class="guide-lead" data-i18n-html>Курсовая пушка активна всегда на <kbd>ЛКМ</kbd>, а подвесное вооружение выбирается клавишами <kbd>1</kbd>–<kbd>5</kbd> (от 1 до 5 пилонов в зависимости от самолёта).</div>
         <div class="guide-grid">
           ${card('ПУШКА И ЗАХВАТ', 'Прицеливание, упреждение и ГСН', [
             '<kbd>СКМ</kbd> или <kbd>T</kbd> — выбрать цель под прицелом или переключиться на ближайшего врага.',
@@ -135,9 +131,7 @@ Object.assign(HUD, {
       `;
     } else if (this.guideTab === 'tail') {
       html = `
-        <div class="guide-lead">
-          Ты летаешь не один: с тобой ведомые эскадрильи «Страйдер», а с 3-го уровня профиля в небе появляются <b>элитные эскадрильи соперников</b>.
-        </div>
+        <div class="guide-lead" data-i18n-html>Ты летаешь не один: с тобой ведомые эскадрильи «Страйдер», а с 3-го уровня профиля в небе появляются <b>элитные эскадрильи соперников</b>.</div>
         <div class="guide-grid">
           ${card('УГРОЗА НА 6 ЧАСАХ', 'Враг на хвосте и Коридор ухода', [
             'Соперники с 3-го уровня умеют заходить прямо тебе в хвост и вести плотный пушечный огонь со свистом пуль у фонаря.',
@@ -163,9 +157,7 @@ Object.assign(HUD, {
       `;
     } else {
       html = `
-        <div class="guide-lead">
-          Развивай свой профиль, открывай новые истребители, спецвооружение и пассивные модификации в <b>Древе прокачки</b> и настраивай борт в <b>Ангаре</b>.
-        </div>
+        <div class="guide-lead" data-i18n-html>Развивай свой профиль, открывай новые истребители, спецвооружение и пассивные модификации в <b>Древе прокачки</b> и настраивай борт в <b>Ангаре</b>.</div>
         <div class="guide-grid">
           ${card('ПРОКАЧКА', 'Опыт, уровни и бесплатный сброс', [
             'За каждого сбитого врага ты получаешь <b>XP</b>: обычный — <b>+18 XP</b>, корабль — <b>+32 XP</b>, соперник — <b>+35..58 XP</b>, босс — <b>+175 XP</b>.',
@@ -642,8 +634,9 @@ Object.assign(HUD, {
     let shown = this.encyCat === 'all' ? sidePool : sidePool.filter(it => it.cat === this.encyCat);
     if (this.encyQuery) {
       const qStr = this.encyQuery;
+      const tr = s => (typeof I18N !== 'undefined' && I18N.lang !== 'ru') ? I18N.tr(s) : s;
       shown = shown.filter(it =>
-        (`${it.name} ${it.sub} ${it.badge} ${it.weap} ${it.desc}`).toLowerCase().includes(qStr)
+        (`${it.name} ${it.sub} ${it.badge} ${it.weap} ${it.desc} ${tr(it.name)} ${tr(it.sub)} ${tr(it.badge)} ${tr(it.weap)} ${tr(it.desc)}`).toLowerCase().includes(qStr)
       );
     }
 
@@ -677,7 +670,7 @@ Object.assign(HUD, {
           </div>
           <div class="ency-weap">${isAlly ? '★' : '⚔'} ${it.weap}</div>
           <p class="ency-desc">${it.desc}</p>
-          <div class="ency-tip"><b>${isAlly ? 'ВЗАИМОДЕЙСТВИЕ:' : 'СОВЕТ:'}</b> ${it.tip}</div>
+          <div class="ency-tip"><b>${isAlly ? 'ВЗАИМОДЕЙСТВИЕ:' : 'СОВЕТ:'}</b> <span data-i18n-html>${it.tip}</span></div>
         </div>
       `;
     }).join('');

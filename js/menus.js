@@ -1051,10 +1051,7 @@ Object.assign(HUD, {
           <button class="hud-btn ctrl-back" id="credBtnBack">← В МЕНЮ</button>
         </div>
 
-        <div class="cred-intro">
-          Изначально <b>Wireframe Skies</b> создавались, как интерактивные живые обои для <b>Wallpaper Engine</b>.<br>
-          На их основе проект был переработан и превращён в полноценную игру.
-        </div>
+        <div class="cred-intro" data-i18n-html>Изначально <b>Wireframe Skies</b> создавались, как интерактивные живые обои для <b>Wallpaper Engine</b>.<br>На их основе проект был переработан и превращён в полноценную игру.</div>
 
         <div class="ctrl-sec">РАЗРАБОТКА ИГРЫ</div>
         <div class="cred-grid">
@@ -1075,13 +1072,13 @@ Object.assign(HUD, {
         <div class="cred-box origin">
           <span class="cred-role">ОРИГИНАЛЬНЫЕ ОБОИ ДЛЯ WALLPAPER ENGINE</span>
           <div class="cred-name">wladbelsky</div>
-          <p class="cred-desc">Автор оригинальных обоев <b>Wireframe Skies</b> для <b>Wallpaper Engine</b> — визуального стиля, процедурного ландшафта и базовой сцены воздушного боя.</p>
+          <p class="cred-desc" data-i18n-html>Автор оригинальных обоев <b>Wireframe Skies</b> для <b>Wallpaper Engine</b> — визуального стиля, процедурного ландшафта и базовой сцены воздушного боя.</p>
           <a class="cred-link" href="https://github.com/wladbelsky/wireframe-skies" target="_blank" rel="noopener noreferrer">https://github.com/wladbelsky/wireframe-skies</a>
         </div>
 
         <div class="cred-foot">
           <span>WIREFRAME SKIES · ЭСКАДРИЛЬЯ «СТРАЙДЕР»</span>
-          <b>${window.GAME_VERSION || 'BETA v2.5.4 · СБОРКА 108'}</b>
+          <b>${window.GAME_VERSION || 'BETA v2.5.4 · СБОРКА 113'}</b>
         </div>
       </div>
     `;
@@ -1132,10 +1129,7 @@ Object.assign(HUD, {
           <button class="hud-btn ctrl-back" id="csBtnSkip">ПРОПУСТИТЬ</button>
         </div>
 
-        <p class="cs-desc">
-          Укажите свой позывной — он заменит слово <b>«ПРОФИЛЬ»</b> в главном меню.<br>
-          Поддерживается русский и английский текст, цифры и символы <code>- _ .</code>
-        </p>
+        <p class="cs-desc" data-i18n-html>Укажите свой позывной — он заменит слово <b>«ПРОФИЛЬ»</b> в главном меню.<br>Поддерживается русский и английский текст, цифры и символы <code>- _ .</code></p>
 
         <div class="cs-input-wrap">
           <input type="text" id="csInput" class="cs-input" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Например: Беркут / Viper-1">
@@ -1186,10 +1180,191 @@ Object.assign(HUD, {
     modal.onclick = e => { if (e.target === modal) { SFX.click(); this.closeCallsign(); } };
   },
 
+  /* ===== Startup Step 1: Language Selection Modal (RU / EN-US / KK) ===== */
+  buildLangModal() {
+    const modal = document.createElement('div');
+    modal.id = 'langModal';
+    modal.className = 'ctrl-modal';
+    const cards = (typeof I18N !== 'undefined' ? I18N.LANGS : []).map(l => `
+      <button class="lang-card" data-lang="${l.id}" data-no-i18n>
+        <span class="lang-code">${l.code}</span>
+        <div class="lang-info">
+          <strong>${l.name}</strong>
+          <small>${l.sub}</small>
+        </div>
+        <span class="lang-chk">✓</span>
+      </button>
+    `).join('');
+    modal.innerHTML = `
+      <div class="ctrl-card lang-modal-card">
+        <div class="ctrl-head">
+          <div>
+            <div class="ctrl-kicker">СТРАЙДЕР ОС // ВЫБОР ЯЗЫКА</div>
+            <h2>ВЫБЕРИТЕ ЯЗЫК</h2>
+          </div>
+          <span class="lang-step-tag" data-no-i18n>1 / 3</span>
+        </div>
+
+        <p class="cs-desc">Выберите язык интерфейса игры. Вы всегда сможете изменить его позже в настройках.</p>
+
+        <div class="lang-grid" id="langGrid">${cards}</div>
+
+        <div class="cs-actions">
+          <button class="hud-btn cs-submit" id="langBtnOk">✓ ПРОДОЛЖИТЬ</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    const q = id => document.getElementById(id);
+    this.langModal = {
+      modal,
+      ok: q('langBtnOk'),
+      cards: Array.from(modal.querySelectorAll('.lang-card'))
+    };
+
+    const syncCards = () => {
+      const cur = typeof I18N !== 'undefined' ? I18N.lang : 'ru';
+      for (const c of this.langModal.cards) c.classList.toggle('active', c.dataset.lang === cur);
+    };
+
+    const confirmLang = () => {
+      SFX.unlockNode();
+      if (typeof I18N !== 'undefined') I18N.setLang(I18N.lang, true);
+      this.closeLangModal(true);
+      this.openEarlyAccess();
+    };
+
+    for (const c of this.langModal.cards) {
+      c.onclick = () => {
+        SFX.unlock();
+        SFX.click();
+        if (typeof I18N !== 'undefined') I18N.setLang(c.dataset.lang, false);
+        syncCards();
+      };
+      c.ondblclick = confirmLang;
+    }
+    this.langModal.ok.onclick = confirmLang;
+    this.langModal.confirm = confirmLang;
+    this.langModal.sync = syncCards;
+    syncCards();
+  },
+
+  openLangModal() {
+    if (GAME.state !== 'menu') return;
+    this.langOpen = true;
+    GAME.openSettingsDrawer(false);
+    this.closeControls(true);
+    this.closeHangar(true);
+    this.closeTechTree(true);
+    this.closeCredits(true);
+    this.closeGuide(true);
+    this.closeEncy(true);
+    this.closeCallsign(true);
+    this.closeEarlyAccess(true);
+    if (this.langModal.sync) this.langModal.sync();
+    if (this.langModal.modal) this.langModal.modal.classList.add('on');
+    if (this.menu.root) this.menu.root.classList.add('hide');
+    if (typeof I18N !== 'undefined') I18N.translateDOM(this.langModal.modal);
+  },
+
+  closeLangModal(silent) {
+    if (!this.langOpen) return;
+    this.langOpen = false;
+    if (this.langModal.modal) this.langModal.modal.classList.remove('on');
+    if (silent) return;
+    if (GAME.state === 'menu' && this.menu.root) {
+      this.menu.root.classList.remove('hide');
+      this.updateMenu();
+    }
+  },
+
+  /* ===== Startup Step 2: Early Access Notice Modal ===== */
+  buildEarlyAccessModal() {
+    const modal = document.createElement('div');
+    modal.id = 'earlyAccessModal';
+    modal.className = 'ctrl-modal';
+    modal.innerHTML = `
+      <div class="ctrl-card ea-card">
+        <div class="ctrl-head">
+          <div>
+            <div class="ctrl-kicker">СТРАЙДЕР ОС // УВЕДОМЛЕНИЕ</div>
+            <h2>РАННИЙ ДОСТУП</h2>
+          </div>
+          <span class="ea-pill">РАННИЙ ДОСТУП</span>
+        </div>
+
+        <div class="ea-body">
+          <p class="ea-desc" data-i18n-html>Игра <b>Wireframe Skies</b> находится в <b>раннем доступе</b> и всё ещё активно разрабатывается.</p>
+          <p class="ea-desc dim">Новые самолёты, вооружение, механики, баланс, графика и переводы продолжают дорабатываться и улучшаться. Возможны изменения и временные недочёты.</p>
+          <p class="ea-thanks">Спасибо за тестирование и поддержку проекта!</p>
+        </div>
+
+        <div class="cs-actions">
+          <button class="hud-btn cs-submit ea-submit" id="eaBtnOk">✓ ПОНЯТНО · ПРОДОЛЖИТЬ</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    const q = id => document.getElementById(id);
+    const confirmEA = () => {
+      SFX.unlock();
+      SFX.click();
+      try { sessionStorage.setItem(I18N.EA_SESS_KEY, '1'); } catch (e) {}
+      this.closeEarlyAccess(true);
+      if (GAME.state === 'menu' && !PROGRESSION.callsign) {
+        this.openCallsign(false);
+      } else if (GAME.state === 'menu' && this.menu.root) {
+        this.menu.root.classList.remove('hide');
+        this.updateMenu();
+      }
+    };
+    this.eaModal = { modal, ok: q('eaBtnOk'), confirm: confirmEA };
+    this.eaModal.ok.onclick = confirmEA;
+  },
+
+  openEarlyAccess() {
+    if (GAME.state !== 'menu') return;
+    this.eaOpen = true;
+    GAME.openSettingsDrawer(false);
+    this.closeControls(true);
+    this.closeHangar(true);
+    this.closeTechTree(true);
+    this.closeCredits(true);
+    this.closeGuide(true);
+    this.closeEncy(true);
+    this.closeCallsign(true);
+    if (this.eaModal.modal) this.eaModal.modal.classList.add('on');
+    if (this.menu.root) this.menu.root.classList.add('hide');
+    if (typeof I18N !== 'undefined') I18N.translateDOM(this.eaModal.modal);
+  },
+
+  closeEarlyAccess(silent) {
+    if (!this.eaOpen) return;
+    this.eaOpen = false;
+    if (this.eaModal.modal) this.eaModal.modal.classList.remove('on');
+    if (silent) return;
+    if (GAME.state === 'menu' && this.menu.root) {
+      this.menu.root.classList.remove('hide');
+      this.updateMenu();
+    }
+  },
+
   onBootFinished() {
     if (this.callsignPrompted) return;
     this.callsignPrompted = true;
-    if (GAME.state === 'menu' && !PROGRESSION.callsign) {
+    if (GAME.state !== 'menu') return;
+    // Step 1: Choose 1 of 3 languages -> Step 2: Early Access Notice -> Step 3: Callsign
+    if (typeof I18N !== 'undefined' && !I18N.hasSaved()) {
+      this.openLangModal();
+      return;
+    }
+    let eaShown = false;
+    try { eaShown = sessionStorage.getItem(I18N.EA_SESS_KEY) === '1'; } catch (e) {}
+    if (!eaShown) {
+      this.openEarlyAccess();
+      return;
+    }
+    if (!PROGRESSION.callsign) {
       this.openCallsign(false);
     }
   },

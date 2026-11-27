@@ -117,7 +117,7 @@ const HUD = {
   guideOpen: false, guideTab: 'flight',
   encyOpen: false, encySide: 'enemy', encyCat: 'all', encyView: 'iso', encyQuery: '',
   creditsOpen: false,
-  callsignOpen: false, callsignPrompted: false,
+  langModal: {}, eaModal: {}, langOpen: false, eaOpen: false, callsignOpen: false, callsignPrompted: false,
   dbg: {}, dbgAuth: {}, debugOpen: false, dbgAuthOpen: false, debugAuthed: false, debugWasPaused: false, dbgCount: 2, dbgAce: false,
   hCanvas: null, hCtx: null, hW: 0, hH: 0, hPR: 1,
   rCanvas: null, rCtx: null, rSize: 164,
@@ -134,6 +134,8 @@ const HUD = {
     this.buildGuideSubmenu();
     this.buildEncySubmenu();
     this.buildCreditsSubmenu();
+    this.buildLangModal();
+    this.buildEarlyAccessModal();
     this.buildCallsignModal();
     this.buildDebugAuthModal();
     this.buildDebugMenu();
@@ -162,7 +164,10 @@ const HUD = {
     root.innerHTML = `
       <div class="menu-wrap">
         <div class="menu-kicker">ТАКТИЧЕСКИЙ АВИАСИМУЛЯТОР</div>
-        <h1 class="menu-title">WIREFRAME<br>SKIES</h1>
+        <div class="menu-title-row">
+          <h1 class="menu-title">WIREFRAME<br>SKIES</h1>
+          <span class="menu-ea-badge" id="menuEaBadge">РАННИЙ ДОСТУП</span>
+        </div>
         <div class="menu-sub">ЭСКАДРИЛЬЯ «СТРАЙДЕР» · БОЕВОЙ ЭФИР</div>
         <div class="menu-prof" id="menuProf">
           <div class="mp-top">
@@ -184,7 +189,7 @@ const HUD = {
           <button class="menu-btn" id="mBtnCredits"><span>✦ АВТОРЫ</span><small>О ПРОЕКТЕ</small></button>
         </div>
         <div class="menu-hint menu-ver">
-          ВЕРСИЯ ИГРЫ: <b>${window.GAME_VERSION || 'BETA v2.5.4 · СБОРКА 108'}</b>
+          ВЕРСИЯ ИГРЫ: <b>${window.GAME_VERSION || 'BETA v2.5.4 · СБОРКА 113'}</b>
         </div>
       </div>
     `;
@@ -303,6 +308,7 @@ const HUD = {
     this.hCtx = this.hCanvas.getContext('2d');
     this.rCanvas = q('hudRadar');
     this.rCtx = this.rCanvas.getContext('2d');
+    if (typeof I18N !== 'undefined' && I18N.hookCanvas) { I18N.hookCanvas(this.hCtx); I18N.hookCanvas(this.rCtx); }
 
     this.rMap = document.createElement('canvas');
     this.rMap.width = this.rMap.height = RADAR_RES;
@@ -432,7 +438,7 @@ const HUD = {
 
   applyState() {
     document.body.classList.toggle('mode-wallpaper', GAME.state === 'wallpaper');
-    if (this.menu.root) this.menu.root.classList.toggle('hide', GAME.state !== 'menu' || this.controlsOpen || this.settingsOpen || this.hangarOpen || this.treeOpen || this.guideOpen || this.encyOpen || this.creditsOpen || this.callsignOpen);
+    if (this.menu.root) this.menu.root.classList.toggle('hide', GAME.state !== 'menu' || this.controlsOpen || this.settingsOpen || this.hangarOpen || this.treeOpen || this.guideOpen || this.encyOpen || this.creditsOpen || this.callsignOpen || this.langOpen || this.eaOpen);
     if (this.el.root) this.el.root.classList.toggle('off', GAME.state !== 'play');
   },
 

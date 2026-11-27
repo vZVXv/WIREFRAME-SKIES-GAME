@@ -154,7 +154,7 @@
   if (typeof savedPrefs.trail === 'number' && Number.isFinite(savedPrefs.trail))     CFG.trail = clamp(Math.round(savedPrefs.trail), 0, 24);
   if (typeof savedPrefs.density === 'number' && Number.isFinite(savedPrefs.density)) CFG.density = clamp(Math.round(savedPrefs.density), 40, 180);
   if (typeof savedPrefs.squad === 'string' && savedPrefs.squad.trim()) {
-    const cleanSq = savedPrefs.squad.toUpperCase().replace(/[^A-ZА-ЯЁ0-9 \-]/g, '').trim().slice(0, 14);
+    const cleanSq = savedPrefs.squad.toUpperCase().replace(/[^A-ZА-ЯЁӘҒҚҢӨҰҮҺІ0-9 \-]/g, '').trim().slice(0, 14);
     if (cleanSq) CFG.squad = cleanSq;
   }
   if (typeof HUD !== 'undefined') {
@@ -240,7 +240,14 @@
           <div class="ctrl-kicker">ЦЕНТР КОНФИГУРАЦИИ · СТРАЙДЕР ОС</div>
           <h2>НАСТРОЙКИ ИГРЫ</h2>
         </div>
-        <button class="hud-btn ctrl-back" id="cfgBtnClose">← НАЗАД [ESC]</button>
+        <div class="cfg-head-right">
+          <div class="cfg-lang-mini" id="cfgLangMini" data-no-i18n>
+            <button class="cfg-lmini-btn" data-lang="ru" title="Русский">RU</button>
+            <button class="cfg-lmini-btn" data-lang="en" title="English (US)">EN</button>
+            <button class="cfg-lmini-btn" data-lang="kk" title="Қазақша">KK</button>
+          </div>
+          <button class="hud-btn ctrl-back" id="cfgBtnClose">← НАЗАД [ESC]</button>
+        </div>
       </div>
 
       <div class="cfg-tabs" id="cfgTabs">
@@ -485,6 +492,13 @@
 
         <!-- TAB 5: PROFILE, SQUADRON & SYSTEM RESET -->
         <div class="cfg-panel" data-spanel="profile">
+          <div class="ctrl-sec">ЯЗЫК ИНТЕРФЕЙСА</div>
+          <div class="cfg-lang-grid" id="cfgLangGrid" data-no-i18n>
+            <button class="cfg-lang-card" data-lang="ru"><b>RU</b><span>Русский</span><small>Основной</small></button>
+            <button class="cfg-lang-card" data-lang="en"><b>EN</b><span>English (US)</span><small>United States</small></button>
+            <button class="cfg-lang-card" data-lang="kk"><b>KK</b><span>Қазақша</span><small>Қазақстан</small></button>
+          </div>
+
           <div class="ctrl-sec">ПРОФИЛЬ ПИЛОТА</div>
           <div class="cfg-prof-card">
             <div class="cprc-main">
@@ -700,10 +714,24 @@
     applyColorMap(DEFAULT_COLORS);
   };
 
+  /* ---- Bind Language Switchers (Header Mini Bar + Profile Tab Cards) ---- */
+  const langBtns = Array.from(modal.querySelectorAll('[data-lang]'));
+  function syncLangButtons() {
+    const cur = typeof I18N !== 'undefined' ? I18N.lang : 'ru';
+    for (const b of langBtns) b.classList.toggle('active', b.dataset.lang === cur);
+  }
+  for (const b of langBtns) {
+    b.onclick = () => {
+      if (typeof SFX !== 'undefined') SFX.click();
+      if (typeof I18N !== 'undefined') I18N.setLang(b.dataset.lang, true);
+      syncLangButtons();
+    };
+  }
+
   /* ---- Bind Tab 5: Profile, Squadron & Resets ---- */
   const sqIn = q('cfgSquadIn'), sqSave = q('cfgSquadSave');
   const applySquad = () => {
-    const clean = String(sqIn.value || '').toUpperCase().replace(/[^A-ZА-ЯЁ0-9 \-]/g, '').trim().slice(0, 14) || 'СТРАЙДЕР';
+    const clean = String(sqIn.value || '').toUpperCase().replace(/[^A-ZА-ЯЁӘҒҚҢӨҰҮҺІ0-9 \-]/g, '').trim().slice(0, 14) || 'СТРАЙДЕР';
     CFG.squad = clean;
     sqIn.value = clean;
     savePrefs();
@@ -804,6 +832,8 @@
     }
     // Colors
     syncColorPreview();
+    // Language
+    syncLangButtons();
     // Profile
     if (typeof PROGRESSION !== 'undefined') {
       const reqXP = PROGRESSION.xpForNext(PROGRESSION.level);
@@ -862,4 +892,8 @@
   };
   window.syncControlSettingsUI = syncAll;
   syncAll();
+  if (typeof I18N !== 'undefined') {
+    I18N.startObserver();
+    I18N.apply();
+  }
 })();

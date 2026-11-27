@@ -138,13 +138,24 @@ function sizeLabel(s) {
 }
 function setLabelScale(aspect) { LABEL_K = clamp(aspect, LABEL_MIN_K, 1); for (const s of LABEL_SPRITES) sizeLabel(s); }
 function setLabel(s, text, color, struck) {
-  const rec = labelTex(text, color, struck), old = s.userData.labelRec;
+  s.userData.rawLabel = text;
+  s.userData.rawColor = color;
+  s.userData.rawStruck = !!struck;
+  const shown = (typeof I18N !== 'undefined' && I18N.trLabel) ? I18N.trLabel(text) : text;
+  const rec = labelTex(shown, color, struck), old = s.userData.labelRec;
   if (old === rec) return;
   rec.refs++;
   if (old && --old.refs <= 0) { LABEL_CACHE.delete(old.key); old.tex.dispose(); }
   s.userData.labelRec = rec;
   s.material.uniforms.uMap.value = rec.tex;
   sizeLabel(s);
+}
+function relabelAllSprites() {
+  for (const s of LABEL_SPRITES) {
+    if (s.userData && s.userData.rawLabel) {
+      setLabel(s, s.userData.rawLabel, s.userData.rawColor, s.userData.rawStruck);
+    }
+  }
 }
 function setLabelClip(s, frac) {
   const rec = s.userData.labelRec;

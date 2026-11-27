@@ -263,10 +263,7 @@ Object.assign(HUD, {
           <button class="hud-btn ctrl-back" id="dbgAuthCancel">✕ ОТМЕНА</button>
         </div>
 
-        <p class="cs-desc">
-          Для открытия дебаг-меню введите пароль.<br>
-          При входе будет создан <b>временный дебаг-профиль</b> — прокачка и сохранения основы останутся нетронутыми.
-        </p>
+        <p class="cs-desc" data-i18n-html>Для открытия дебаг-меню введите пароль.<br>При входе будет создан <b>временный дебаг-профиль</b> — прокачка и сохранения основы останутся нетронутыми.</p>
 
         <div class="cs-input-wrap">
           <input type="password" id="dbgAuthInput" class="cs-input" maxlength="16" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Введите пароль...">

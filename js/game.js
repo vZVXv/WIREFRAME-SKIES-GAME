@@ -868,6 +868,8 @@ const GAME = {
     HUD.closeCredits(true);
     HUD.closeGuide(true);
     HUD.closeEncy(true);
+    HUD.closeLangModal(true);
+    HUD.closeEarlyAccess(true);
     HUD.closeCallsign(true);
     HUD.closeDebugAuth(true);
     HUD.closeDebug(true);
@@ -991,6 +993,8 @@ const GAME = {
     HUD.closeCredits(true);
     HUD.closeGuide(true);
     HUD.closeEncy(true);
+    HUD.closeLangModal(true);
+    HUD.closeEarlyAccess(true);
     HUD.closeCallsign(true);
     HUD.closeDebugAuth(true);
     HUD.closeDebug(true);
@@ -1024,6 +1028,8 @@ const GAME = {
     HUD.closeCredits(true);
     HUD.closeGuide(true);
     HUD.closeEncy(true);
+    HUD.closeLangModal(true);
+    HUD.closeEarlyAccess(true);
     HUD.closeCallsign(true);
     HUD.closeDebugAuth(true);
     HUD.closeDebug(true);
@@ -1104,6 +1110,14 @@ const GAME = {
       }
       if (HUD.treeOpen) {
         if (e.code === 'Escape') { SFX.click(); HUD.closeTechTree(); }
+        return;
+      }
+      if (HUD.langOpen) {
+        if (e.code === 'Enter' && HUD.langModal.confirm) HUD.langModal.confirm();
+        return;
+      }
+      if (HUD.eaOpen) {
+        if ((e.code === 'Enter' || e.code === 'Escape' || e.code === 'Space') && HUD.eaModal.confirm) HUD.eaModal.confirm();
         return;
       }
       if (HUD.callsignOpen) {

@@ -296,7 +296,7 @@ const PROGRESSION = {
 
   sanitizeCallsign(str) {
     return String(str || '')
-      .replace(/[^A-Za-zА-Яа-яЁё0-9 _\-.]/g, '')
+      .replace(/[^A-Za-zА-Яа-яЁёӘәҒғҚқҢңӨөҰұҮүҺһІі0-9 _\-.]/g, '')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 16);
