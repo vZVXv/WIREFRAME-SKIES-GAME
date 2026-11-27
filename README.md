@@ -43,3 +43,21 @@ Originally forked from the reactive live wallpaper **[Wireframe Skies](https://g
 | **M** · **G** · **N** | Radar range · Pitch ladder · Mute audio |
 | **Esc / P** | Pause menu |
 
+## Modifications from the Original Project
+
+This project is a heavily modified derivative of [wladbelsky/wireframe-skies](https://github.com/wladbelsky/wireframe-skies), developed and modified by **ZVX** (2026):
+
+- Converted from a passive reactive wallpaper into a full playable flight combat game with aerodynamic physics, HUD, 3D cockpit, and mouse/keyboard controls.
+- Added 12 playable aircraft, blueprint Hangar, Tech Tree progression, 12 weapons, passive tuning system, evasion corridors, and procedural Web Audio SFX.
+- Replaced the external Three.js runtime with a lightweight custom WebGL2 engine (`js/engine.js`) and added dual-quality chunked terrain/water shaders.
+- Added full UI/HUD localization (**Russian**, **English (US)**, **Kazakh**), an interactive Training Guide, and a 3D Encyclopedia.
+
+## Credits & License
+
+- **Game version & design:** **ZVX** ([Twitch](https://www.twitch.tv/vzvxv)) (2026)
+- **Original wallpaper:** **wladbelsky** — [Wireframe Skies](https://github.com/wladbelsky/wireframe-skies) (visual style, procedural terrain concept, and base air combat scene)
+
+This program is free software: you can redistribute it and/or modify it under the terms of the **GNU General Public License v3.0** as published by the Free Software Foundation. It is distributed in the hope that it will be useful, **without any warranty** — see [LICENSE.md](LICENSE.md) for full details.
+
+---
+*Not affiliated with any game publisher.*
