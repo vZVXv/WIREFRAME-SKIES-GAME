@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Wireframe Skies</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%2302060f'/%3E%3Cpath d='M32 8 L40 28 L56 40 L40 38 L36 54 L32 48 L28 54 L24 38 L8 40 L24 28 Z' fill='none' stroke='%2342ff72' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css?v=112">
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="splash">
+  <div class="t">WIREFRAME SKIES</div>
+  <div class="boot-term">
+    <div class="bt-head"><span>СТРАЙДЕР ОС // ПРОВЕРКА МОДУЛЕЙ</span><span id="btVer">BETA v2.5.4 · СБОРКА 112</span></div>
+    <div class="bt-log" id="bootLog"></div>
+    <div class="bt-foot" id="bootFoot">ПРОВЕРКА МОДУЛЕЙ<span class="bt-cur">_</span></div>
+  </div>
+  <div class="dots"><i></i><i></i><i></i><i></i></div>
+</div>
+<script>
+window.GAME_VERSION = 'BETA v2.5.4 · СБОРКА 112';
+(function () {
+  const CHECKS = {
+    'js/engine.js':     () => typeof THREE !== 'undefined',
+    'js/core.js':       () => typeof CFG !== 'undefined',
+    'js/noise.js':      () => typeof vnoise === 'function',
+    'js/terrain.js':    () => typeof TERRAIN !== 'undefined',
+    'js/flight.js':     () => typeof Plane === 'function',
+    'js/models.js':     () => typeof GLYPHS !== 'undefined',
+    'js/effects.js':    () => typeof MISSILES !== 'undefined',
+    'js/audio.js':      () => typeof AUD !== 'undefined',
+    'js/squad.js':      () => typeof SQUAD !== 'undefined',
+    'js/forces.js':     () => typeof Force === 'function',
+    'js/enemies.js':    () => typeof ENEMIES !== 'undefined',
+    'js/bosses.js':     () => typeof BOSSES !== 'undefined',
+    'js/allies.js':     () => typeof ALLIES !== 'undefined',
+    'js/camera.js':     () => typeof CAM !== 'undefined',
+    'js/sfx.js':        () => typeof SFX !== 'undefined',
+    'js/catalog.js':    () => typeof PROGRESSION !== 'undefined' && typeof AIRCRAFT !== 'undefined',
+    'js/atmos.js':      () => typeof ATMOS !== 'undefined',
+    'js/hud.js':        () => typeof HUD !== 'undefined',
+    'js/menus.js':      () => typeof HUD !== 'undefined' && typeof HUD.buildHangarSubmenu === 'function',
+    'js/codex.js':      () => typeof HUD !== 'undefined' && typeof HUD.buildEncySubmenu === 'function',
+    'js/debug.js':      () => typeof HUD !== 'undefined' && typeof HUD.buildDebugMenu === 'function',
+    'js/game.js':       () => typeof GAME !== 'undefined',
+    'js/cockpit3d.js':  () => typeof GAME !== 'undefined' && typeof GAME.drawCockpit3D === 'function',
+    'js/main.js':       () => typeof init === 'function',
+    'js/settings.js':   () => !!document.getElementById('cfg')
+  };
+  const TOTAL = Object.keys(CHECKS).length;
+  const logEl = document.getElementById('bootLog');
+  const footEl = document.getElementById('bootFoot');
+  const splashEl = document.getElementById('splash');
+  const verEl = document.getElementById('btVer');
+  if (verEl) verEl.textContent = window.GAME_VERSION;
+
+  const queue = [];
+  const errMap = {};
+  let printed = 0, timer = 0;
+
+  window.addEventListener('error', e => {
+    const src = (e && e.filename) ? e.filename : '';
+    const m = src.match(/(js\/[^?#]+)/);
+    const key = m ? m[1] : null;
+    const msg = (e && e.message) ? e.message : 'ОШИБКА ВЫПОЛНЕНИЯ';
+    if (key && !errMap[key]) errMap[key] = msg;
+    if (!key && window.BOOT && !window.BOOT.done) {
+      window.BOOT.errors++;
+      if (splashEl) splashEl.classList.add('has-err');
+      queue.push({ file: 'runtime', ok: false, msg });
+      pump();
+    }
+  });
+
+  function pushRow(item) {
+    if (!logEl) return;
+    const row = document.createElement('div');
+    row.className = 'bt-row' + (item.ok ? '' : ' err') + (item.summary ? ' sum' : '');
+    const dots = '.'.repeat(Math.max(6, 36 - item.file.length));
+    row.innerHTML = `<span class="bt-file">${item.file}</span><span class="bt-dots">${dots}</span><span class="${item.ok ? 'bt-ok' : 'bt-err'}">${item.ok ? 'ОК' : 'СБОЙ'}</span>`;
+    logEl.appendChild(row);
+    if (!item.ok && item.msg) {
+      const det = document.createElement('div');
+      det.className = 'bt-err-msg';
+      det.textContent = '  └ ' + item.msg;
+      logEl.appendChild(det);
+    }
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function finish() {
+    if (window.BOOT.done) return;
+    const ok = window.BOOT.errors === 0;
+    pushRow({
+      file: ok ? `ВСЕ ${TOTAL}/${TOTAL} МОДУЛЕЙ ГОТОВЫ` : `ОШИБКА ЗАГРУЗКИ (${window.BOOT.errors})`,
+      ok,
+      summary: true
+    });
+    if (footEl) {
+      footEl.innerHTML = ok
+        ? 'СИСТЕМА ГОТОВА · ЗАПУСК...'
+        : 'ОШИБКА ЗАГРУЗКИ · СМ. ОТЧЁТ ВЫШЕ';
+      if (!ok) footEl.classList.add('err');
+    }
+    if (ok) {
+      setTimeout(() => { window.BOOT.done = true; }, 420);
+    }
+  }
+
+  function pump() {
+    if (timer) return;
+    timer = setInterval(() => {
+      if (queue.length > 0) {
+        pushRow(queue.shift());
+        printed++;
+        if (footEl && printed < TOTAL) {
+          footEl.innerHTML = `ЗАГРУЗКА МОДУЛЕЙ [${printed}/${TOTAL}]<span class="bt-cur">_</span>`;
+        }
+      } else if (window.BOOT.received >= TOTAL) {
+        clearInterval(timer);
+        timer = 0;
+        finish();
+      }
+    }, 52);
+  }
+
+  window.BOOT = {
+    total: TOTAL,
+    received: 0,
+    errors: 0,
+    done: false,
+    check(file) {
+      this.received++;
+      const fn = CHECKS[file];
+      const passed = !errMap[file] && (!fn || fn());
+      if (!passed) {
+        this.errors++;
+        if (splashEl) splashEl.classList.add('has-err');
+      }
+      queue.push({ file, ok: passed, msg: errMap[file] || (passed ? '' : 'ОШИБКА СИНТАКСИСА / ИНИЦИАЛИЗАЦИИ') });
+      pump();
+    },
+    fail(file, msg) {
+      this.received++;
+      this.errors++;
+      if (splashEl) splashEl.classList.add('has-err');
+      queue.push({ file, ok: false, msg: msg || 'ОШИБКА ЗАГРУЗКИ' });
+      pump();
+    }
+  };
+})();
+</script>
+<script src="js/engine.js?v=112" onload="BOOT.check('js/engine.js')" onerror="BOOT.fail('js/engine.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/core.js?v=112" onload="BOOT.check('js/core.js')" onerror="BOOT.fail('js/core.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/noise.js?v=112" onload="BOOT.check('js/noise.js')" onerror="BOOT.fail('js/noise.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/terrain.js?v=112" onload="BOOT.check('js/terrain.js')" onerror="BOOT.fail('js/terrain.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/flight.js?v=112" onload="BOOT.check('js/flight.js')" onerror="BOOT.fail('js/flight.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/models.js?v=112" onload="BOOT.check('js/models.js')" onerror="BOOT.fail('js/models.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/effects.js?v=112" onload="BOOT.check('js/effects.js')" onerror="BOOT.fail('js/effects.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/audio.js?v=112" onload="BOOT.check('js/audio.js')" onerror="BOOT.fail('js/audio.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/squad.js?v=112" onload="BOOT.check('js/squad.js')" onerror="BOOT.fail('js/squad.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/forces.js?v=112" onload="BOOT.check('js/forces.js')" onerror="BOOT.fail('js/forces.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/enemies.js?v=112" onload="BOOT.check('js/enemies.js')" onerror="BOOT.fail('js/enemies.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/bosses.js?v=112" onload="BOOT.check('js/bosses.js')" onerror="BOOT.fail('js/bosses.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/allies.js?v=112" onload="BOOT.check('js/allies.js')" onerror="BOOT.fail('js/allies.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/camera.js?v=112" onload="BOOT.check('js/camera.js')" onerror="BOOT.fail('js/camera.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/sfx.js?v=112" onload="BOOT.check('js/sfx.js')" onerror="BOOT.fail('js/sfx.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/catalog.js?v=112" onload="BOOT.check('js/catalog.js')" onerror="BOOT.fail('js/catalog.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/atmos.js?v=112" onload="BOOT.check('js/atmos.js')" onerror="BOOT.fail('js/atmos.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/hud.js?v=112" onload="BOOT.check('js/hud.js')" onerror="BOOT.fail('js/hud.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/menus.js?v=112" onload="BOOT.check('js/menus.js')" onerror="BOOT.fail('js/menus.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/codex.js?v=112" onload="BOOT.check('js/codex.js')" onerror="BOOT.fail('js/codex.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/debug.js?v=112" onload="BOOT.check('js/debug.js')" onerror="BOOT.fail('js/debug.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/game.js?v=112" onload="BOOT.check('js/game.js')" onerror="BOOT.fail('js/game.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/cockpit3d.js?v=112" onload="BOOT.check('js/cockpit3d.js')" onerror="BOOT.fail('js/cockpit3d.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/main.js?v=112" onload="BOOT.check('js/main.js')" onerror="BOOT.fail('js/main.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script src="js/settings.js?v=112" onload="BOOT.check('js/settings.js')" onerror="BOOT.fail('js/settings.js','ФАЙЛ НЕ НАЙДЕН')"></script>
+<script>
+  // Audio listener is registered at the end of <body>, as the Wallpaper Engine docs recommend
+  if (window.wallpaperRegisterAudioListener) {
+    window.wallpaperRegisterAudioListener(onAudio);
+  } else if (new URLSearchParams(location.search).get('demo') === '1') {
+    AUD.demo = true;
+    DEMO.on = true;
+    setInterval(demoAudio, 33); // optional demo-beat preview in browser (?demo=1)
+  }
+</script>
+</body>
+</html>

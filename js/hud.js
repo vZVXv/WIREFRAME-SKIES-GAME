@@ -1,0 +1,2042 @@
+'use strict';
+/* ===== Fighter Jet HUD, Main Menu, Dynamic 1..5 Weapon Bar, Wingman Wheel & Tactical Radar ===== */
+const _hProj = new V3(), _hLead = new V3(), _hU0 = new V3(), _hR0 = new V3(), _hVel = new V3();
+const RADAR_RANGES = [550, 950, 1500];
+const RADAR_RES = 28;
+
+const HUD_FONT = '600 13px "Bahnschrift", "Consolas", "Lucida Console", monospace';
+const HUD_FONT_SM = '600 11px "Bahnschrift", "Consolas", "Lucida Console", monospace';
+const HUD_FONT_LG = '700 16px "Bahnschrift", "Consolas", "Lucida Console", monospace';
+
+function slotsLabel(n) {
+  return n === 1 ? '1 ПОДВЕС' : n < 5 ? `${n} ПОДВЕСА` : `${n} ПОДВЕСОВ`;
+}
+
+function weaponDmgLabel(w) {
+  if (!w) return '';
+  if (w.id === 'tls') return `${w.dmg}/ТИК`;
+  if (w.id === 'rktl') return `${w.dmg}×8`;
+  if (w.cluster > 1) return `${w.dmg}×${w.cluster}`;
+  if (w.salvo > 1) return `${w.dmg}×${w.salvo}`;
+  if (w.count > 1) return `${w.dmg}×${w.count}`;
+  return String(w.dmg);
+}
+
+function weaponIconSVG(kind) {
+  switch (kind) {
+    case 'gun':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><line x1="4" y1="7" x2="24" y2="7"/><line x1="4" y1="11" x2="30" y2="11"/><line x1="4" y1="15" x2="24" y2="15"/><path d="M29 11 L33 9 M29 11 L33 13"/></svg>`;
+    case 'msl':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><path d="M6 11 L26 11 L32 11 M26 8 L32 11 L26 14"/><path d="M8 6 L12 11 L8 16 M18 8 L20 11 L18 14"/></svg>`;
+    case 'bvr':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><path d="M4 11 L33 11 L27 8 M33 11 L27 14"/><path d="M7 6 L11 11 L7 16 M16 7 L19 11 L16 15"/></svg>`;
+    case 'qaam':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><path d="M5 15 Q16 15 22 9 L31 6"/><path d="M26 5 L31 6 L29 11"/><circle cx="31" cy="6" r="2"/></svg>`;
+    case 'aam4':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><path d="M6 5 L28 5 L24 3 M6 9 L31 9 L27 7 M6 13 L31 13 L27 15 M6 17 L28 17 L24 19"/></svg>`;
+    case 'agm':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><path d="M6 6 L24 14 L29 16"/><path d="M22 16 L29 16 L26 10"/><line x1="4" y1="19" x2="32" y2="19"/></svg>`;
+    case 'lagm':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><polygon points="6,8 25,8 32,11 25,14 6,14"/><path d="M10 4 L15 8 M10 18 L15 14 M4 11 L6 11"/></svg>`;
+    case 'bomb':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><ellipse cx="21" cy="11" rx="9" ry="5"/><path d="M7 6 L13 9 L13 13 L7 16 Z"/></svg>`;
+    case 'fab':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><path d="M12 6 L25 6 Q32 11 25 16 L12 16 Z"/><path d="M5 5 L12 8 M5 17 L12 14 M5 5 L5 17"/></svg>`;
+    case 'cbu':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><path d="M6 7 L19 7 L23 11 L19 15 L6 15 Z"/><circle cx="27" cy="6" r="1.6"/><circle cx="31" cy="11" r="1.6"/><circle cx="27" cy="16" r="1.6"/></svg>`;
+    case 'faeb':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><circle cx="18" cy="11" r="8"/><circle cx="18" cy="11" r="3.5"/><line x1="18" y1="1" x2="18" y2="5"/><line x1="18" y1="17" x2="18" y2="21"/><line x1="8" y1="11" x2="12" y2="11"/><line x1="24" y1="11" x2="28" y2="11"/></svg>`;
+    case 'rktl':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><rect x="6" y="5" width="12" height="12" rx="2"/><line x1="21" y1="7" x2="31" y2="7"/><line x1="21" y1="11" x2="33" y2="11"/><line x1="21" y1="15" x2="31" y2="15"/></svg>`;
+    case 'tls':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><line x1="3" y1="11" x2="33" y2="11"/><path d="M24 5 L30 11 L24 17 M15 7 L19 11 L15 15"/></svg>`;
+    case 'empty':
+      return `<svg viewBox="0 0 36 22" class="w-ico w-empty"><line x1="8" y1="11" x2="28" y2="11" stroke-dasharray="4 3"/></svg>`;
+    case 'mystery':
+      return `<svg viewBox="0 0 36 22" class="w-ico w-myst"><rect x="7" y="2" width="22" height="18" rx="3" stroke-dasharray="3 2"/><text x="18" y="15.5" text-anchor="middle" font-size="13" font-weight="bold" fill="currentColor" stroke="none">?</text></svg>`;
+    default:
+      return `<svg viewBox="0 0 36 22" class="w-ico"><circle cx="18" cy="11" r="6"/></svg>`;
+  }
+}
+
+
+function modIconSVG(kind) {
+  switch (kind) {
+    case 'armor':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><path d="M18 2 L28 5 V11 C28 16 23 19 18 21 C13 19 8 16 8 11 V5 Z"/><path d="M18 6 V16 M13 11 H23"/></svg>`;
+    case 'repair':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><circle cx="18" cy="11" r="7.5" stroke-dasharray="6 3"/><path d="M18 7 V15 M14 11 H22"/></svg>`;
+    case 'gsuit':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><path d="M10 18 L14 6 H22 L26 18"/><circle cx="18" cy="4" r="2"/><path d="M12 12 H24"/></svg>`;
+    case 'engine':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><path d="M5 7 H21 L27 11 L21 15 H5 Z"/><path d="M27 8 L33 11 L27 14 M28 11 H34"/></svg>`;
+    case 'agile':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><path d="M7 15 C11 5 25 5 29 15"/><path d="M24 12 L29 15 L31 9"/><path d="M13 17 L18 11 L23 17"/></svg>`;
+    case 'flares':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><circle cx="11" cy="15" r="2.2"/><circle cx="18" cy="9" r="2.6"/><circle cx="26" cy="14" r="2.2"/><path d="M18 3 V6 M18 12 V15 M13 9 H15 M21 9 H23"/></svg>`;
+    case 'seeker':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><circle cx="18" cy="11" r="7.5"/><circle cx="18" cy="11" r="2.5"/><path d="M18 1 V5 M18 17 V21 M8 11 H12 M24 11 H28"/></svg>`;
+    case 'guncool':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><line x1="4" y1="8" x2="26" y2="8"/><line x1="4" y1="14" x2="26" y2="14"/><path d="M10 5 V17 M16 5 V17 M22 5 V17 M29 11 L33 8 M29 11 L33 14"/></svg>`;
+    case 'reload':
+      return `<svg viewBox="0 0 36 22" class="w-ico"><path d="M26 9 A8 8 0 1 0 25 15"/><path d="M22 9 H27 V4"/></svg>`;
+    case 'mystery':
+      return weaponIconSVG('mystery');
+    default:
+      return weaponIconSVG('empty');
+  }
+}
+
+/* Full-card SVG padlock overlay so locked / buyable / mystery items are unmistakably clear */
+function cardLockOverlay(mode, label) {
+  // mode: 'mystery' | 'locked' | 'available' | 'incompat'
+  const isOpen = mode === 'available';
+  const shackle = isOpen
+    ? '<path class="cl-shackle" d="M22 25 V17 a10 10 0 0 1 19 -3"/>'
+    : '<path class="cl-shackle" d="M22 26 V18 a10 10 0 0 1 20 0 V26"/>';
+  const center = mode === 'mystery'
+    ? '<text x="32" y="47" text-anchor="middle" class="cl-q">?</text>'
+    : '<circle class="cl-key" cx="32" cy="39" r="3.4"/><path class="cl-key" d="M32 42.2 L32 48.5"/>';
+  return `
+    <div class="card-lock cl-${mode}" aria-hidden="true">
+      <svg viewBox="0 0 64 64" class="cl-svg">
+        ${shackle}
+        <rect class="cl-body" x="14" y="26" width="36" height="28" rx="4"/>
+        ${center}
+      </svg>
+      ${label ? `<span class="cl-pill">${label}</span>` : ''}
+    </div>
+  `;
+}
+
+const HUD = {
+  el: {}, menu: {}, ctrl: {}, hangar: {}, tree: {}, guide: {}, ency: {}, credits: {}, callsign: {},
+  controlsOpen: false, controlsFrom: 'menu', settingsOpen: false,
+  hangarOpen: false, hangarSlot: 0, hangarModSlot: 0, hangarViewId: null,
+  treeOpen: false, treeTab: 'ac',
+  guideOpen: false, guideTab: 'flight',
+  encyOpen: false, encySide: 'enemy', encyCat: 'all', encyView: 'iso', encyQuery: '',
+  creditsOpen: false,
+  callsignOpen: false, callsignPrompted: false,
+  dbg: {}, dbgAuth: {}, debugOpen: false, dbgAuthOpen: false, debugAuthed: false, debugWasPaused: false, dbgCount: 2, dbgAce: false,
+  hCanvas: null, hCtx: null, hW: 0, hH: 0, hPR: 1,
+  rCanvas: null, rCtx: null, rSize: 164,
+  rMap: null, rMapCtx: null, rMapImg: null, rMapT: 0, rMapRange: 0,
+  radarIdx: 1,
+  showHorizon: true,
+  _lastPrompt: '', _lastPromptCls: '', _dom: {},
+  get radarRange() { return RADAR_RANGES[this.radarIdx]; },
+
+  init() {
+    this.buildMenu();
+    this.buildHangarSubmenu();
+    this.buildTechTreeSubmenu();
+    this.buildGuideSubmenu();
+    this.buildEncySubmenu();
+    this.buildCreditsSubmenu();
+    this.buildCallsignModal();
+    this.buildDebugAuthModal();
+    this.buildDebugMenu();
+    this.buildHUD();
+    this.resize();
+  },
+
+  resize() {
+    if (!this.hCanvas) return;
+    this.hPR = Math.min(window.devicePixelRatio || 1, 1.5);
+    this.hW = window.innerWidth;
+    this.hH = window.innerHeight;
+    this.hCanvas.width = Math.max(1, Math.floor(this.hW * this.hPR));
+    this.hCanvas.height = Math.max(1, Math.floor(this.hH * this.hPR));
+    if (this.rCanvas) {
+      const s = Math.floor(this.rSize * this.hPR);
+      this.rCanvas.width = s;
+      this.rCanvas.height = s;
+    }
+  },
+
+  /* ---- Transparent Main Menu ---- */
+  buildMenu() {
+    const root = document.createElement('div');
+    root.id = 'mainMenu';
+    root.innerHTML = `
+      <div class="menu-wrap">
+        <div class="menu-kicker">ТАКТИЧЕСКИЙ АВИАСИМУЛЯТОР</div>
+        <h1 class="menu-title">WIREFRAME<br>SKIES</h1>
+        <div class="menu-sub">ЭСКАДРИЛЬЯ «СТРАЙДЕР» · БОЕВОЙ ЭФИР</div>
+        <div class="menu-prof" id="menuProf">
+          <div class="mp-top">
+            <span class="mp-id"><span id="mpLvl">ПРОФИЛЬ · УРОВЕНЬ 1</span><button class="mp-edit" id="mpEditCs" title="Сменить позывной">✎</button></span>
+            <b id="mpSp">ОЧКИ: 1</b>
+          </div>
+          <div class="mp-bar"><i id="mpFill"></i></div>
+          <div class="mp-xp" id="mpXp">XP 0 / 120</div>
+        </div>
+        <div class="menu-best" id="menuBest"></div>
+        <div class="menu-btns">
+          <button class="menu-btn primary" id="mBtnPlay"><span>▶ ИГРАТЬ</span><small>ВВОД</small></button>
+          <button class="menu-btn" id="mBtnHangar"><span>✈ АНГАР</span><small id="mHangarVal">F-16C · 3 ПОДВЕСА</small></button>
+          <button class="menu-btn" id="mBtnTree"><span>★ ПРОКАЧКА</span><small id="mTreeVal">ДРЕВО · 1 ОЧК.</small></button>
+          <button class="menu-btn" id="mBtnGuide"><span>📘 ОБУЧЕНИЕ</span><small>ПОДСКАЗКИ И МЕХАНИКИ</small></button>
+          <button class="menu-btn" id="mBtnEncy"><span>📖 ЭНЦИКЛОПЕДИЯ</span><small>О ТЕХНИКЕ</small></button>
+          <button class="menu-btn" id="mBtnSettings"><span>⚙ НАСТРОЙКИ</span><small id="mCtrlVal">УПРАВЛЕНИЕ, ГРАФИКА, ЦВЕТА</small></button>
+          <button class="menu-btn" id="mBtnWall"><span>👁 РЕЖИМ ОБОЕВ</span><small>АВТОПИЛОТ</small></button>
+          <button class="menu-btn" id="mBtnCredits"><span>✦ АВТОРЫ</span><small>О ПРОЕКТЕ</small></button>
+        </div>
+        <div class="menu-hint menu-ver">
+          ВЕРСИЯ ИГРЫ: <b>${window.GAME_VERSION || 'BETA v2.5.4 · СБОРКА 108'}</b>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(root);
+    const q = id => document.getElementById(id);
+    this.menu = {
+      root, best: q('menuBest'), ctrlVal: q('mCtrlVal'),
+      mpLvl: q('mpLvl'), mpEditCs: q('mpEditCs'), mpSp: q('mpSp'), mpFill: q('mpFill'), mpXp: q('mpXp'),
+      play: q('mBtnPlay'), hangar: q('mBtnHangar'), hangarVal: q('mHangarVal'),
+      tree: q('mBtnTree'), treeVal: q('mTreeVal'),
+      guide: q('mBtnGuide'), ency: q('mBtnEncy'),
+      settings: q('mBtnSettings'), wall: q('mBtnWall'), credits: q('mBtnCredits')
+    };
+    this.menu.play.onclick = () => { SFX.unlock(); SFX.click(); GAME.startPlay(false); };
+    this.menu.hangar.onclick = () => { SFX.unlock(); SFX.click(); this.openHangar(); };
+    this.menu.tree.onclick = () => { SFX.unlock(); SFX.click(); this.openTechTree(); };
+    this.menu.guide.onclick = () => { SFX.unlock(); SFX.click(); this.openGuide(); };
+    this.menu.ency.onclick = () => { SFX.unlock(); SFX.click(); this.openEncy(); };
+    this.menu.settings.onclick = () => { SFX.unlock(); SFX.click(); GAME.openSettingsDrawer(true); };
+    this.menu.wall.onclick = () => { SFX.unlock(); SFX.click(); GAME.enterWallpaper(); };
+    this.menu.credits.onclick = () => { SFX.unlock(); SFX.click(); this.openCredits(); };
+    if (this.menu.mpEditCs) this.menu.mpEditCs.onclick = () => { SFX.unlock(); SFX.click(); this.openCallsign(true); };
+  },
+
+  openControls(from) {
+    if (window.SETTINGS_UI) window.SETTINGS_UI.open('controls', from || (GAME.state === 'menu' ? 'menu' : 'pause'));
+  },
+
+  closeControls(silent) {
+    this.controlsOpen = false;
+    if (silent && window.SETTINGS_UI && window.SETTINGS_UI.isOpen()) window.SETTINGS_UI.close(true);
+  },
+
+  syncControlUI() {
+    if (typeof window.syncControlSettingsUI === 'function') window.syncControlSettingsUI();
+  },
+
+  /* ---- Fighter HUD Container (Dynamic 1..5 Weapon Bar + Flash Action Prompts + Ordnance Cam Banner) ---- */
+  buildHUD() {
+    const root = document.createElement('div');
+    root.id = 'hud';
+    if (GAME.state !== 'play') root.classList.add('off');
+    root.innerHTML = `
+      <canvas id="hudHorizon"></canvas>
+      <div class="hud-flash" id="hudFlash"></div>
+      <div class="hud-g-fx" id="hudGFx"><div class="hud-gloc-lbl" id="hudGlocLbl">ПОТЕРЯ СОЗНАНИЯ</div></div>
+      <div class="hud-radar-wrap" id="hudRadarWrap">
+        <canvas id="hudRadar"></canvas>
+        <div class="hud-radar-tag" id="hudRadarTag">[M] РАДАР 9.5 КМ</div>
+      </div>
+      <div class="hud-top">
+        <div class="hud-ordcam" id="hudOrdCam">◎ КАМЕРА ВООРУЖЕНИЯ · АВТОПИЛОТ АКТИВЕН</div>
+        <div class="hud-lvlup" id="hudLvlUp">★ УРОВЕНЬ ПОВЫШЕН!</div>
+        <div class="hud-boss" id="hudBoss">
+          <div class="hud-boss-name" id="hudBossName">БОСС</div>
+          <div class="hud-boss-bar"><i id="hudBossFill"></i></div>
+        </div>
+        <div class="hud-warn" id="hudWarn">⚠ РАКЕТА НА ХВОСТЕ — ЖМИ [X] ЛОВУШКИ!</div>
+      </div>
+      <div class="hud-lockhint" id="hudLockHint">КЛИКНИ ПО ЭКРАНУ ДЛЯ ЗАХВАТА МЫШИ</div>
+      <div class="hud-tr">
+        <div class="hud-score" id="hudScore">000000</div>
+        <div class="hud-sub" id="hudSub">СБИТО 0 · РЕКОРД 0</div>
+        <div class="hud-xp"><span id="hudXpTxt">УР. 1 · ОПЫТ 0/120</span><div class="hud-xp-bar"><i id="hudXpFill"></i></div></div>
+        <div class="hud-badges" id="hudBadges"></div>
+        <div class="hud-feed" id="hudFeed"></div>
+      </div>
+      <div class="hud-bottom-dock" id="hudDock">
+        <div class="hud-wtoast" id="hudWToast"></div>
+        <div class="hud-wprompts" id="hudWPrompts">
+          <span class="wp-pill gun" id="wpGun">[ЛКМ] ПУШКА</span>
+          <span class="wp-pill act" id="wpAct">[ПКМ] ПУСК</span>
+        </div>
+        <div class="hud-wbar" id="hudWbar">
+          <div class="hud-wslot" data-slot="0" id="wSlot0"><span class="ws-num">1</span><span class="ws-key" id="wKey0">ПКМ</span><div class="ws-ico" id="wIco0"></div><div class="ws-name" id="wName0"></div><div class="ws-bar"><i id="wFill0"></i></div></div>
+          <div class="hud-wslot" data-slot="1" id="wSlot1"><span class="ws-num">2</span><span class="ws-key" id="wKey1">ПКМ</span><div class="ws-ico" id="wIco1"></div><div class="ws-name" id="wName1"></div><div class="ws-bar"><i id="wFill1"></i></div></div>
+          <div class="hud-wslot" data-slot="2" id="wSlot2"><span class="ws-num">3</span><span class="ws-key" id="wKey2">ПРБ</span><div class="ws-ico" id="wIco2"></div><div class="ws-name" id="wName2"></div><div class="ws-bar"><i id="wFill2"></i></div></div>
+          <div class="hud-wslot" data-slot="3" id="wSlot3"><span class="ws-num">4</span><span class="ws-key" id="wKey3">ПКМ</span><div class="ws-ico" id="wIco3"></div><div class="ws-name" id="wName3"></div><div class="ws-bar"><i id="wFill3"></i></div></div>
+          <div class="hud-wslot" data-slot="4" id="wSlot4"><span class="ws-num">5</span><span class="ws-key" id="wKey4">ПРБ</span><div class="ws-ico" id="wIco4"></div><div class="ws-name" id="wName4"></div><div class="ws-bar"><i id="wFill4"></i></div></div>
+        </div>
+      </div>
+      <button class="hud-autopilot" id="hudAutoBtn">РЕЖИМ ОБОЕВ — [ESC] ИЛИ [O] В ГЛАВНОЕ МЕНЮ</button>
+      <div class="hud-modal" id="hudModal">
+        <div class="hud-card" id="hudCard">
+          <h2 id="hudModalTitle">ПАУЗА</h2>
+          <div class="hud-stats" id="hudStats"></div>
+          <div class="hud-btns">
+            <button class="hud-btn" id="btnResume">▶ ПРОДОЛЖИТЬ</button>
+            <button class="hud-btn" id="btnRestart">↻ ЗАНОВО</button>
+            <button class="hud-btn" id="btnSettings">⚙ НАСТРОЙКИ</button>
+            <button class="hud-btn" id="btnMenu">⌂ В МЕНЮ</button>
+          </div>
+        </div>
+        <div class="death-credit" id="hudDeathCredit">
+          <div class="dc-author">АВТОР ИГРЫ: <b>ZVX</b></div>
+          <a class="dc-link" href="https://www.twitch.tv/vzvxv/about" target="_blank" rel="noopener noreferrer">https://www.twitch.tv/vzvxv/about</a>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(root);
+    const q = id => document.getElementById(id);
+    this.el = {
+      root, flash: q('hudFlash'), gFx: q('hudGFx'), glocLbl: q('hudGlocLbl'), ordCam: q('hudOrdCam'), lvlUp: q('hudLvlUp'), xpTxt: q('hudXpTxt'), xpFill: q('hudXpFill'),
+      boss: q('hudBoss'), bossName: q('hudBossName'), bossFill: q('hudBossFill'),
+      warn: q('hudWarn'), lockHint: q('hudLockHint'), score: q('hudScore'), sub: q('hudSub'),
+      badges: q('hudBadges'), feed: q('hudFeed'),
+      radarWrap: q('hudRadarWrap'), radarTag: q('hudRadarTag'),
+      wToast: q('hudWToast'), wpGun: q('wpGun'), wpAct: q('wpAct'),
+      wSlots: [0, 1, 2, 3, 4].map(i => ({ el: q(`wSlot${i}`), key: q(`wKey${i}`), ico: q(`wIco${i}`), name: q(`wName${i}`), fill: q(`wFill${i}`) })),
+      modal: q('hudModal'), card: q('hudCard'), title: q('hudModalTitle'), stats: q('hudStats'),
+      btnResume: q('btnResume'), btnRestart: q('btnRestart'),
+      btnSettings: q('btnSettings'), btnMenu: q('btnMenu'), autoBtn: q('hudAutoBtn'), deathCredit: q('hudDeathCredit')
+    };
+
+    this.hCanvas = q('hudHorizon');
+    this.hCtx = this.hCanvas.getContext('2d');
+    this.rCanvas = q('hudRadar');
+    this.rCtx = this.rCanvas.getContext('2d');
+
+    this.rMap = document.createElement('canvas');
+    this.rMap.width = this.rMap.height = RADAR_RES;
+    this.rMapCtx = this.rMap.getContext('2d');
+    this.rMapImg = this.rMapCtx.createImageData(RADAR_RES, RADAR_RES);
+
+    this.el.btnResume.onclick = () => { SFX.click(); GAME.togglePause(false); };
+    this.el.btnRestart.onclick = () => { SFX.click(); GAME.startPlay(true); };
+    this.el.btnSettings.onclick = () => { SFX.click(); GAME.openSettingsDrawer(true); };
+    this.el.btnMenu.onclick = () => { SFX.click(); GAME.returnToMenu(); };
+    this.el.autoBtn.onclick = () => { SFX.click(); GAME.returnToMenu(); };
+  },
+
+  syncWeaponBar() {
+    if (!this.el.wSlots) return;
+    const ac = GAME.aircraft, l = GAME.loadout;
+    if (this.el.wpGun) this.el.wpGun.textContent = `[ЛКМ] ${ac.gun.short}`;
+    for (let i = 0; i < 5; i++) {
+      const s = this.el.wSlots[i];
+      const show = i < ac.slots;
+      s.el.style.display = show ? '' : 'none';
+      if (!show) continue;
+      const wid = l[i];
+      const w = wid ? (WEAPON_BY_ID[wid] || null) : null;
+      s.ico.innerHTML = weaponIconSVG(w ? w.icon : 'empty');
+      s.name.textContent = w ? w.name : 'ПУСТО';
+      s.key.textContent = !w ? '---' : w.cat === 'bomb' ? 'ПРБ' : 'ПКМ';
+      s.el.classList.toggle('active', GAME.activeSlot === i);
+      s.el.classList.toggle('bomb', !!(w && w.cat === 'bomb'));
+      s.el.classList.toggle('empty', !w);
+    }
+  },
+
+  updateWeaponBarAndPrompts() {
+    if (!this.el.wSlots) return;
+    const ac = GAME.aircraft, l = GAME.loadout, D = this._dom;
+    const cdMul = GAME.getTuningBonuses().weapCdMul;
+    for (let i = 0; i < ac.slots; i++) {
+      const s = this.el.wSlots[i];
+      const wid = l[i];
+      const w = wid ? (WEAPON_BY_ID[wid] || null) : null;
+      const wStr = !w ? '0%' : (GAME.slotCd[i] <= 0 ? '100.0%' : `${(clamp(1 - GAME.slotCd[i] / Math.max(0.1, w.cd * cdMul), 0, 1) * 100).toFixed(1)}%`);
+      const isCd = !!(w && GAME.slotCd[i] > 0);
+      const kw = `sw${i}`, kc = `sc${i}`;
+      if (D[kw] !== wStr) { D[kw] = wStr; s.fill.style.width = wStr; }
+      if (D[kc] !== isCd) { D[kc] = isCd; s.el.classList.toggle('cd', isCd); }
+    }
+
+    // Flash toast above weapon prompts
+    const wt = this.el.wToast;
+    if (wt) {
+      const on = GAME.weapToastT > 0;
+      const txt = on ? GAME.weapToast : '';
+      const warn = on && !!GAME.weapToastWarn;
+      if (D.wtOn !== on) { D.wtOn = on; wt.classList.toggle('on', on); }
+      if (D.wtWarn !== warn) { D.wtWarn = warn; wt.classList.toggle('warn', warn); }
+      if (on && D.wtTxt !== txt) { D.wtTxt = txt; wt.textContent = txt; }
+    }
+
+    // Contextual flash-style action prompt for selected weapon (tells player exactly what to press!)
+    const w = GAME.getActiveWeapon();
+    const cd = GAME.slotCd[GAME.activeSlot] || 0;
+    const bombFlying = !!(GAME.lastBomb && GAME.lastBomb.on);
+    const mslFlying  = !!(GAME.lastMissile && GAME.lastMissile.on);
+
+    let text = '', cls = 'wp-pill act';
+    if (GAME.ordCam.active) {
+      const k = GAME.ordCam.type === 'bomb' ? 'ПРОБЕЛ' : 'ПКМ';
+      text = `ОТПУСТИ [${k}] ДЛЯ ВОЗВРАТА В КАБИНУ`;
+      cls = 'wp-pill act pulse';
+    } else if (w && w.cat === 'bomb') {
+      if (cd <= 0) {
+        text = `[ПРОБЕЛ] СБРОС ${w.name} · УДЕРЖ. [ПРОБЕЛ] КАМЕРА`;
+        cls = 'wp-pill act bomb-rdy';
+      } else if (bombFlying) {
+        text = `◎ УДЕРЖ. [ПРОБЕЛ] — КАМЕРА БОМБЫ (${GAME.lastBombName})`;
+        cls = 'wp-pill act pulse';
+      } else {
+        text = `${w.name} ПЕРЕЗАРЯДКА ${cd.toFixed(1)} С`;
+        cls = 'wp-pill act dim';
+      }
+    } else if (w && w.guided) {
+      if (GAME.locked && cd <= 0) {
+        text = `◆ [ПКМ] ПУСК ${w.name} · УДЕРЖ. [ПКМ] КАМЕРА`;
+        cls = 'wp-pill act lock-rdy';
+      } else if (mslFlying && cd > 0) {
+        text = `◎ УДЕРЖ. [ПКМ] — КАМЕРА РАКЕТЫ (${GAME.lastMissileName})`;
+        cls = 'wp-pill act pulse';
+      } else if (GAME.lockProgress > 0.02) {
+        text = `ЗАХВАТ ГСН ${Math.round(GAME.lockProgress * 100)}% — ДЕРЖИ ЦЕЛЬ`;
+        cls = 'wp-pill act seek';
+      } else if (!GAME.target) {
+        text = `[СКМ] ВЫБРАТЬ ЦЕЛЬ ДЛЯ ${w.name}`;
+        cls = 'wp-pill act dim';
+      } else if (cd > 0) {
+        text = `${w.name} ПЕРЕЗАРЯДКА ${cd.toFixed(1)} С`;
+        cls = 'wp-pill act dim';
+      } else {
+        text = `НАВЕДИ ПРИЦЕЛ НА ЦЕЛЬ ДЛЯ ЗАХВАТА ${w.name}`;
+        cls = 'wp-pill act dim';
+      }
+    } else if (w) {
+      if (cd <= 0) {
+        text = w.id === 'rktl'
+          ? `[ПКМ] ЗАЛП ${w.name} · УДЕРЖ. [ПКМ] КАМЕРА`
+          : `[ПКМ] АКТИВИРОВАТЬ ${w.name}`;
+        cls = 'wp-pill act ready';
+      } else if (mslFlying && w.id === 'rktl') {
+        text = `◎ УДЕРЖ. [ПКМ] — КАМЕРА НАР`;
+        cls = 'wp-pill act pulse';
+      } else {
+        text = `${w.name} ПЕРЕЗАРЯДКА ${cd.toFixed(1)} С`;
+        cls = 'wp-pill act dim';
+      }
+    } else {
+      text = 'НЕТ ПОДВЕСОВ · ОТКРОЙТЕ МОДУЛИ В [★ ПРОКАЧКА]';
+      cls = 'wp-pill act dim';
+    }
+
+    if (this.el.wpAct && (text !== this._lastPrompt || cls !== this._lastPromptCls)) {
+      this.el.wpAct.textContent = text;
+      this.el.wpAct.className = cls;
+      this._lastPrompt = text;
+      this._lastPromptCls = cls;
+    }
+  },
+
+  applyState() {
+    document.body.classList.toggle('mode-wallpaper', GAME.state === 'wallpaper');
+    if (this.menu.root) this.menu.root.classList.toggle('hide', GAME.state !== 'menu' || this.controlsOpen || this.settingsOpen || this.hangarOpen || this.treeOpen || this.guideOpen || this.encyOpen || this.creditsOpen || this.callsignOpen);
+    if (this.el.root) this.el.root.classList.toggle('off', GAME.state !== 'play');
+  },
+
+  updateMenu() {
+    if (!this.menu.root) return;
+    if (this.menu.ctrlVal) this.menu.ctrlVal.textContent = `${CTRL_LABELS[GAME.ctrlMode]} · ГРАФИКА`;
+    if (this.menu.hangarVal) {
+      this.menu.hangarVal.textContent = `${GAME.aircraft.name.split(' ')[0]} · ${slotsLabel(GAME.aircraft.slots)}`;
+    }
+    const reqXP = PROGRESSION.xpForNext(PROGRESSION.level);
+    if (this.menu.mpLvl)  this.menu.mpLvl.textContent = `${PROGRESSION.displayName} · УРОВЕНЬ ${PROGRESSION.level}`;
+    if (this.menu.mpSp)   this.menu.mpSp.textContent  = `ОЧКИ: ${PROGRESSION.sp}`;
+    if (this.menu.mpFill) this.menu.mpFill.style.width = `${clamp(PROGRESSION.xp / reqXP * 100, 0, 100).toFixed(1)}%`;
+    if (this.menu.mpXp)   this.menu.mpXp.textContent  = `XP ${PROGRESSION.xp} / ${reqXP} · ОТКРЫТО ${PROGRESSION.unlockedAc.length}/${AIRCRAFT.length} САМ.`;
+    if (this.menu.treeVal) {
+      this.menu.treeVal.textContent = PROGRESSION.sp > 0 ? `ДОСТУПНО ${PROGRESSION.sp} ОЧК.!` : `УР. ${PROGRESSION.level} · ДРЕВО`;
+      this.menu.tree.classList.toggle('has-sp', PROGRESSION.sp > 0);
+    }
+    this.menu.best.textContent = GAME.hiScore > 0
+      ? `ЛУЧШИЙ СЧЁТ: ${GAME.hiScore}`
+      : 'АВТОПИЛОТ АКТИВЕН · НАЖМИ ИГРАТЬ ДЛЯ ПЕРЕХВАТА';
+  },
+
+  updateBadges() {
+    if (!this.el.badges) return;
+    const wx = typeof ATMOS !== 'undefined' ? ATMOS.wxState : 'ЯСНО';
+    const wxStyle = wx === 'ШТОРМ' ? ' style="border-color:var(--warn);color:var(--warn)"' : '';
+    const ordTxt = (typeof SQUAD_ORDERS !== 'undefined' && SQUAD_ORDERS[SQUAD.order]) ? SQUAD_ORDERS[SQUAD.order] : 'СВОБ. ОХОТА';
+    const fmtTxt = (typeof SQUAD_FORMATIONS !== 'undefined' && SQUAD_FORMATIONS[SQUAD.form]) ? SQUAD_FORMATIONS[SQUAD.form] : 'КЛИН';
+    this.el.badges.innerHTML = `
+      <span class="hud-badge">${GAME.aircraft.name.split(' ')[0]}</span>
+      ${GAME.activeTuning.some(Boolean) ? `<span class="hud-badge" style="border-color:rgba(255,230,160,.65);color:#ffe6a0">⚙ ${GAME.activeTuning.filter(Boolean).map(id => TUNING_BY_ID[id].short).join(' · ')}</span>` : ''}
+      <span class="hud-badge">[TAB] ИИ: ${ordTxt} · СТРОЙ: ${fmtTxt}</span>
+      <span class="hud-badge">[C] КАМЕРА: ${CAM_LABELS[GAME.camMode]}</span>
+      ${GAME.padlock ? '<span class="hud-badge" style="border-color:#ffe6a0;color:#ffe6a0">[V] СЛЕЖЕНИЕ</span>' : ''}
+      <span class="hud-badge"${wxStyle}>ПОГОДА: ${wx}</span>
+      <span class="hud-badge">[N] ЗВУК: ${SFX.muted ? 'ВЫКЛ' : 'ВКЛ'}</span>
+      ${GAME.godMode ? '<span class="hud-badge" style="border-color:#ffe6a0;color:#ffe6a0">БЕССМ.</span>' : ''}
+      ${GAME.noCooldown ? '<span class="hud-badge" style="border-color:#ffe6a0;color:#ffe6a0">БЕЗ КД</span>' : ''}
+      ${GAME.debugRanges ? '<span class="hud-badge" style="border-color:#ffe6a0;color:#ffe6a0">РАДИУСЫ</span>' : ''}
+      ${GAME.debugChunks ? '<span class="hud-badge" style="border-color:#4fd4ff;color:#4fd4ff">ЧАНКИ</span>' : ''}
+      ${PROGRESSION.tempMode ? '<span class="hud-badge" style="border-color:#ffe6a0;color:#ffe6a0">ДЕБАГ-ПРОФИЛЬ</span>' : ''}
+    `;
+    if (this.el.radarTag) this.el.radarTag.textContent = `[M] РАДАР ${(this.radarRange / 100).toFixed(1)} КМ`;
+  },
+
+  cycleRadar() {
+    this.radarIdx = (this.radarIdx + 1) % RADAR_RANGES.length;
+    this.rMapT = 0;
+    this.updateBadges();
+  },
+
+  toggleHorizon() { this.showHorizon = !this.showHorizon; },
+
+  renderFeed(list) {
+    if (this.el.feed) this.el.feed.innerHTML = list.map(f => `<div class="${f.cls}">${f.text}</div>`).join('');
+  },
+
+  showModal(title, isDead) {
+    const H = this.el;
+    H.title.textContent = title;
+    H.card.classList.toggle('dead', isDead);
+    if (H.deathCredit) H.deathCredit.classList.toggle('on', !!isDead);
+    H.btnResume.style.display = isDead ? 'none' : '';
+    const mins = Math.floor(GAME.runT / 60), secs = Math.floor(GAME.runT % 60).toString().padStart(2, '0');
+    H.stats.innerHTML = `
+      <span>СЧЁТ</span><span>${GAME.score}</span>
+      <span>РЕКОРД</span><span>${GAME.hiScore}</span>
+      <span>СБИТО ЦЕЛЕЙ</span><span>${GAME.kills}</span>
+      <span>БОССОВ</span><span>${GAME.bossKills}</span>
+      <span>МАКС. ПЕРЕГРУЗКА</span><span>${GAME.maxG.toFixed(1)} G</span>
+      <span>ВРЕМЯ В БОЮ</span><span>${mins}:${secs}</span>
+      <span>ПОЛУЧЕНО XP</span><span>+${GAME.runXP} XP</span>
+      <span>УРОВЕНЬ ПРОФИЛЯ</span><span>УР. ${PROGRESSION.level} (${PROGRESSION.sp} ОЧК.)</span>
+    `;
+    H.modal.classList.add('on');
+  },
+
+  hideModal() {
+    if (this.el.modal) this.el.modal.classList.remove('on');
+  },
+
+  /* ---- Main per-frame HUD update (DOM-cached to avoid redundant style/layout work) ---- */
+  draw() {
+    if (GAME.state !== 'play') return;
+    const H = this.el, p = SQUAD.planes[0], D = this._dom;
+    const flashOn = GAME.flashT > 0;
+    if (D.flash !== flashOn) { D.flash = flashOn; H.flash.classList.toggle('on', flashOn); }
+
+    if (D.score !== GAME.score) { D.score = GAME.score; H.score.textContent = String(GAME.score).padStart(6, '0'); }
+    if (D.kills !== GAME.kills || D.hi !== GAME.hiScore) {
+      D.kills = GAME.kills; D.hi = GAME.hiScore;
+      H.sub.textContent = `СБИТО ${GAME.kills} · РЕКОРД ${GAME.hiScore}`;
+    }
+    if (D.lvl !== PROGRESSION.level || D.xp !== PROGRESSION.xp || D.sp !== PROGRESSION.sp) {
+      D.lvl = PROGRESSION.level; D.xp = PROGRESSION.xp; D.sp = PROGRESSION.sp;
+      const reqXP = PROGRESSION.xpForNext(PROGRESSION.level);
+      if (H.xpTxt)  H.xpTxt.textContent = `УР. ${PROGRESSION.level} · XP ${PROGRESSION.xp}/${reqXP} · ОЧК. ${PROGRESSION.sp}`;
+      if (H.xpFill) H.xpFill.style.width = `${clamp(PROGRESSION.xp / reqXP * 100, 0, 100).toFixed(1)}%`;
+    }
+    if (H.lvlUp) {
+      const luOn = GAME.lvlBannerT > 0;
+      if (D.luOn !== luOn) { D.luOn = luOn; H.lvlUp.classList.toggle('on', luOn); }
+      if (luOn && D.luTxt !== GAME.lvlBanner) { D.luTxt = GAME.lvlBanner; H.lvlUp.textContent = GAME.lvlBanner; }
+    }
+    this.updateWeaponBarAndPrompts();
+
+    // G-LOC Blackout Tunnel Vision & Negative-G Redout Overlay
+    if (H.gFx) {
+      const bo = GAME.alive ? GAME.gBlackout : 0;
+      const ro = GAME.alive ? GAME.gRedout : 0;
+      const gloc = GAME.alive && GAME.glocT > 0;
+      let bg = 'none', lblOn = false, lblTxt = '';
+      if (gloc && GAME.glocRed) {
+        const a = clamp(0.70 + ro * 0.24, 0.70, 0.94);
+        bg = `radial-gradient(circle, rgba(135,10,6,${(a * 0.82).toFixed(2)}) 0%, rgba(180,14,8,${a.toFixed(2)}) 65%, rgba(95,4,4,0.98) 100%)`;
+        lblOn = true; lblTxt = `КРАСНАЯ ПЕЛЕНА (${GAME.glocT.toFixed(1)} С)`;
+      } else if (gloc) {
+        const a = clamp(0.78 + bo * 0.20, 0.78, 0.98);
+        bg = `radial-gradient(circle, rgba(0,0,0,${(a * 0.90).toFixed(2)}) 0%, rgba(0,0,0,${a.toFixed(2)}) 65%, rgba(0,0,0,0.99) 100%)`;
+        lblOn = true;
+        lblTxt = GAME.glocHiSpd
+          ? `ОТКЛЮЧКА · СВЕРХЗВУК (${GAME.glocT.toFixed(1)} С)`
+          : `ПОТЕРЯ СОЗНАНИЯ (${GAME.glocT.toFixed(1)} С)`;
+      } else if (bo > 0.03) {
+        const inner = Math.max(4, Math.round(64 - bo * 60));
+        const edgeA = clamp(bo * 1.15, 0, 0.98);
+        const midA  = clamp(bo * 0.72, 0, 0.85);
+        bg = `radial-gradient(circle, rgba(0,0,0,${(bo * 0.25).toFixed(2)}) ${inner}%, rgba(0,0,0,${midA.toFixed(2)}) ${Math.min(92, inner + 28)}%, rgba(0,0,0,${edgeA.toFixed(2)}) 100%)`;
+      } else if (ro > 0.03) {
+        const pulse = 0.88 + Math.sin(T * 12) * 0.12;
+        const inner = Math.max(10, Math.round(62 - ro * 48));
+        bg = `radial-gradient(circle, rgba(160,12,8,${(ro * 0.24 * pulse).toFixed(2)}) ${inner}%, rgba(215,24,14,${(ro * 0.74 * pulse).toFixed(2)}) 100%)`;
+      }
+      if (D.gBg !== bg) { D.gBg = bg; H.gFx.style.background = bg; }
+      if (H.glocLbl) {
+        if (D.glocOn !== lblOn) { D.glocOn = lblOn; H.glocLbl.classList.toggle('on', lblOn); }
+        if (lblOn && D.glocTxt !== lblTxt) { D.glocTxt = lblTxt; H.glocLbl.textContent = lblTxt; }
+      }
+    }
+
+    // Move radar into 3D cockpit MFD when in [C] КАБИНА mode (hide floating top-left radar)
+    const inCockpit = GAME.alive && GAME.camMode === 'cockpit' && !GAME.ordCam.active;
+    if (H.radarWrap && D.inCockpit !== inCockpit) {
+      D.inCockpit = inCockpit;
+      H.radarWrap.style.display = inCockpit ? 'none' : '';
+    }
+
+    // Ordnance Camera / Launch Handover / Free Look / Padlock / Evasion Corridor Top Banner
+    if (H.ordCam) {
+      const oc = GAME.ordCam;
+      const showTakeover = GAME.alive && GAME.takeoverT > 0 && !oc.active;
+      const showFree = GAME.alive && GAME.freeLook && !oc.active && !showTakeover;
+      const showPad  = GAME.alive && GAME.padlock && GAME.target && GAME.target.alive && !oc.active && !showTakeover && !showFree;
+      const showCorr = GAME.alive && GAME.corridor && GAME.corridor.active && !oc.active && !showTakeover && !showFree && !showPad;
+      const ordOn = oc.active || showTakeover || showFree || showPad || showCorr;
+      let ordTxt = '';
+      if (oc.active) {
+        const lbl = oc.type === 'bomb' ? 'КАМЕРА БОМБЫ' : 'КАМЕРА РАКЕТЫ';
+        const state = (oc.obj && oc.obj.on) ? 'В ПОЛЁТЕ' : '★ ВЗРЫВ';
+        ordTxt = `◎ ${lbl}: ${oc.name} (${state}) · АВТОПИЛОТ АКТИВЕН`;
+      } else if (showTakeover) {
+        ordTxt = `◎ АВТОПИЛОТ: ВЫРАВНИВАНИЕ БОРТА · ПЕРЕДАЧА УПРАВЛЕНИЯ...`;
+      } else if (showFree) {
+        ordTxt = `◎ СВОБОДНЫЙ ОБЗОР [ALT / Ё] · [СКМ] СЛЕЖЕНИЕ ЗА ЦЕЛЬЮ`;
+      } else if (showPad) {
+        ordTxt = `◎ СЛЕЖЕНИЕ [V]: ${GAME.target.name} · [V] ОТМЕНА`;
+      } else if (showCorr) {
+        const c = GAME.corridor;
+        ordTxt = `◈ КОРИДОР УХОДА [${c.idx}/${c.total}] · ${c.style} · ${Math.max(0, c.life).toFixed(1)} С`;
+      }
+      if (D.ordOn !== ordOn) { D.ordOn = ordOn; H.ordCam.classList.toggle('on', ordOn); }
+      if (ordOn && D.ordTxt !== ordTxt) { D.ordTxt = ordTxt; H.ordCam.textContent = ordTxt; }
+    }
+
+    const boss = BOSSES.boss;
+    const bossOn = !!boss && !GAME.ordCam.active;
+    if (D.bossOn !== bossOn) { D.bossOn = bossOn; H.boss.classList.toggle('on', bossOn); }
+    if (bossOn) {
+      const bhp = Math.ceil(boss.hp);
+      if (D.bossName !== boss.name || D.bossHp !== bhp) {
+        D.bossName = boss.name; D.bossHp = bhp;
+        H.bossName.textContent = `⚠ ${boss.name} (${bhp}/${boss.ty.hp})`;
+        H.bossFill.style.width = `${clamp(boss.hp / boss.ty.hp * 100, 0, 100).toFixed(1)}%`;
+      }
+    }
+
+    const pullUp = GAME.alive && !GAME.ordCam.active && GAME.takeoverT <= 0 && p.agl < 16 && p.vel.y < -3.5;
+    let warnTxt = '';
+    if (GAME.alive && GAME.glocT > 0 && !GAME.ordCam.active) {
+      warnTxt = GAME.glocRed
+        ? '⚠ КРАСНАЯ ПЕЛЕНА — ПИЛОТ ВЫВЕДЕН ИЗ СТРОЯ!'
+        : GAME.glocHiSpd
+          ? '⚠ ПОТЕРЯ СОЗНАНИЯ — ВИРАЖ >2000 КМ/Ч!'
+          : '⚠ ПОТЕРЯ СОЗНАНИЯ — СНИЗЬ ПЕРЕГРУЗКУ!';
+    } else if (GAME.alive && GAME.inSpin && !GAME.ordCam.active) {
+      const oppKey = GAME.spinDir > 0 ? '[Q]' : '[E]';
+      const dirTxt = GAME.spinDir > 0 ? '► ПРАВЫЙ' : '◄ ЛЕВЫЙ';
+      warnTxt = `⚠ ШТОПОР ${dirTxt} — ЖМИ ${oppKey} + [S] НОС ВНИЗ + [SHIFT]`;
+    } else if (GAME.threatCount > 0) {
+      warnTxt = `⚠ РАКЕТА НА ХВОСТЕ (${GAME.threatCount}) — ЖМИ [X] ЛОВУШКИ!`;
+    } else if (GAME.alive && GAME.tailThreat > 0 && !GAME.ordCam.active) {
+      warnTxt = `⚠ НА ХВОСТЕ: ${GAME.tailHunterName || 'ИСТРЕБИТЕЛЬ'} — ОГОНЬ ИЗ ПУШКИ!`;
+    } else if (pullUp) {
+      warnTxt = '⚠ ТЯНИ ВВЕРХ — ЗЕМЛЯ!';
+    } else if (GAME.alive && GAME.stalling && !GAME.ordCam.active) {
+      warnTxt = '⚠ СВАЛИВАНИЕ — [SHIFT] ГАЗ / НОС ВНИЗ!';
+    } else if (GAME.alive && GAME.kmh > 2000 && Math.abs(GAME.gLoad) > 4.6 && (GAME.gBlackout > 0.22 || GAME.gRedout > 0.22) && !GAME.ordCam.active) {
+      warnTxt = `⚠ КРИТ. ПЕРЕГРУЗКА ${GAME.gLoad.toFixed(1)}G (>2000 КМ/Ч) — СБРОСЬ ГАЗ!`;
+    } else if (GAME.alive && GAME.gBlackout > 0.55 && !GAME.ordCam.active) {
+      warnTxt = `⚠ ПЕРЕГРУЗКА ${GAME.gLoad.toFixed(1)}G — ОСЛАБЬ ВИРАЖ`;
+    } else if (GAME.alive && GAME.gRedout > 0.45 && !GAME.ordCam.active) {
+      warnTxt = `⚠ ОТРИЦ. ПЕРЕГРУЗКА ${GAME.gLoad.toFixed(1)}G — КРАСНАЯ ПЕЛЕНА!`;
+    } else if (GAME.alive && GAME.gDazeT > 0.35 && !GAME.ordCam.active) {
+      warnTxt = `⚠ ДЕЗОРИЕНТАЦИЯ ПОСЛЕ ПЕРЕГРУЗКИ (${GAME.gDazeT.toFixed(1)} С)`;
+    }
+    const warnOn = warnTxt.length > 0;
+    if (D.warnOn !== warnOn) { D.warnOn = warnOn; H.warn.classList.toggle('on', warnOn); }
+    if (warnOn && D.warnTxt !== warnTxt) { D.warnTxt = warnTxt; H.warn.textContent = warnTxt; }
+
+    const lockHintOn = GAME.alive && !GAME.paused && GAME.takeoverT <= 0 && !this.controlsOpen && !this.settingsOpen && !this.hangarOpen && !this.treeOpen && !this.debugOpen && !this.dbgAuthOpen && !GAME.ptrLocked && CAM.transDur <= 0;
+    if (D.lockHint !== lockHintOn) { D.lockHint = lockHintOn; H.lockHint.classList.toggle('on', lockHintOn); }
+
+    this.drawRadar(p);
+    this.drawFighterHUD(p, pullUp);
+  },
+
+  /* ---- Targeting-Pod Frame Overlay while watching Bomb/Missile Cam ---- */
+  drawOrdnanceOverlay(ctx, W, H, G, G_DIM, G_GLOW, AMBER) {
+    const oc = GAME.ordCam;
+    const m = 38, b = 26;
+    ctx.save();
+    ctx.strokeStyle = G_DIM;
+    ctx.lineWidth = 1.6;
+    // 4 tactical optical camera corner brackets
+    ctx.beginPath();
+    ctx.moveTo(m, m + b); ctx.lineTo(m, m); ctx.lineTo(m + b, m);
+    ctx.moveTo(W - m - b, m); ctx.lineTo(W - m, m); ctx.lineTo(W - m, m + b);
+    ctx.moveTo(W - m, H - m - b); ctx.lineTo(W - m, H - m); ctx.lineTo(W - m - b, H - m);
+    ctx.moveTo(m + b, H - m); ctx.lineTo(m, H - m); ctx.lineTo(m, H - m - b);
+    ctx.stroke();
+
+    // Small live ordnance telemetry tag
+    ctx.font = HUD_FONT_SM;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    if (oc.obj && oc.obj.on) {
+      const obj = oc.obj;
+      const agl = Math.max(0, Math.round((obj.p.y - TERRAIN.height(obj.p.x, obj.p.z)) * 10));
+      const spdKmh = Math.round(oc.type === 'bomb' ? GAME.speedToKmh(obj.v.length()) : obj.speed * 26);
+      ctx.fillStyle = G;
+      ctx.fillText(`${oc.name} · ВЫС ${agl} М · СКР ${spdKmh} КМ/Ч · АВТОПИЛОТ`, W * 0.5, H - 104);
+    } else {
+      ctx.fillStyle = AMBER;
+      ctx.fillText(`★ ПОПАДАНИЕ ПОДТВЕРЖДЕНО · ${oc.name} · АВТОПИЛОТ`, W * 0.5, H - 104);
+    }
+    ctx.restore();
+  },
+
+  /* ---- Dual-Half Split Radial Wingman Command Wheel (Left = AI Orders, Right = Formations, 1 Fixed per Half) ---- */
+  drawWingmanWheel(ctx, cx, cy, G, G_DIM, G_GLOW, hr, hg, hb) {
+    const outerR = 184, innerR = 54, split = 11;
+    const halfStep = Math.PI / 5;
+    const AMBER = CFG.colors.flare;
+    const lr = (innerR + outerR) * 0.565;
+
+    ctx.save();
+    // Subtle translucent backdrop behind both halves
+    ctx.fillStyle = 'rgba(2, 9, 11, 0.78)';
+    ctx.beginPath();
+    ctx.arc(cx - split, cy, outerR + 10, Math.PI * 0.5, Math.PI * 1.5);
+    ctx.arc(cx + split, cy, outerR + 10, -Math.PI * 0.5, Math.PI * 0.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Vertical divider line separating the 2 halves
+    ctx.strokeStyle = `rgba(${hr},${hg},${hb},0.34)`;
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - outerR - 14); ctx.lineTo(cx, cy - innerR + 4);
+    ctx.moveTo(cx, cy + innerR - 4);  ctx.lineTo(cx, cy + outerR + 14);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Half headers (Left: ПРИКАЗЫ ИИ | Right: ПРИКАЗЫ СТРОЯ)
+    ctx.font = '700 11px "Bahnschrift", Consolas, monospace';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = GAME.wheelSide === 'ai' ? '#ffffff' : G;
+    ctx.textAlign = 'right';
+    ctx.fillText('◄ ПРИКАЗЫ ИИ', cx - 22, cy - outerR - 16);
+    ctx.fillStyle = GAME.wheelSide === 'form' ? '#ffffff' : G;
+    ctx.textAlign = 'left';
+    ctx.fillText('ПРИКАЗЫ СТРОЯ ►', cx + 22, cy - outerR - 16);
+
+    const drawHalf = (side, list, fixedId, xOff) => {
+      const hcx = cx + xOff;
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        const isHov = GAME.wheelSide === side && GAME.wheelSel === i;
+        const isFix = item.id === fixedId;
+
+        let aStart, aEnd, aMid;
+        if (side === 'ai') {
+          // Left half: top (-PI/2) going counter-clockwise to bottom (-3*PI/2)
+          aStart = -Math.PI * 0.5 - (i + 1) * halfStep + 0.028;
+          aEnd   = -Math.PI * 0.5 - i * halfStep - 0.028;
+          aMid   = -Math.PI * 0.5 - (i + 0.5) * halfStep;
+        } else {
+          // Right half: top (-PI/2) going clockwise to bottom (+PI/2)
+          aStart = -Math.PI * 0.5 + i * halfStep + 0.028;
+          aEnd   = -Math.PI * 0.5 + (i + 1) * halfStep - 0.028;
+          aMid   = -Math.PI * 0.5 + (i + 0.5) * halfStep;
+        }
+
+        ctx.beginPath();
+        ctx.arc(hcx, cy, outerR, aStart, aEnd);
+        ctx.arc(hcx, cy, innerR, aEnd, aStart, true);
+        ctx.closePath();
+
+        if (isHov) {
+          ctx.fillStyle = `rgba(${hr},${hg},${hb},0.34)`;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.2;
+        } else if (isFix) {
+          ctx.fillStyle = 'rgba(255, 224, 130, 0.16)';
+          ctx.strokeStyle = AMBER;
+          ctx.lineWidth = 2.0;
+        } else {
+          ctx.fillStyle = 'rgba(6, 20, 18, 0.68)';
+          ctx.strokeStyle = G_DIM;
+          ctx.lineWidth = 1.1;
+        }
+        ctx.fill();
+        ctx.stroke();
+
+        // Outer bright arc accent for the 1 fixed active command in this half
+        if (isFix) {
+          ctx.save();
+          ctx.strokeStyle = AMBER;
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.arc(hcx, cy, outerR - 2.5, aStart + 0.02, aEnd - 0.02);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Sector text label
+        const lx = hcx + Math.cos(aMid) * lr;
+        const ly = cy + Math.sin(aMid) * lr;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        ctx.fillStyle = isHov ? '#ffffff' : isFix ? AMBER : G;
+        ctx.font = (isHov || isFix)
+          ? '700 11.5px "Bahnschrift", Consolas, monospace'
+          : '600 10.5px "Bahnschrift", Consolas, monospace';
+        ctx.fillText(isFix ? `● ${item.label}` : item.label, lx, ly - 6);
+
+        ctx.font = '600 9px "Bahnschrift", Consolas, monospace';
+        ctx.fillStyle = isHov ? '#eafff0' : isFix ? '#fff4cc' : G_DIM;
+        ctx.fillText(item.sub, lx, ly + 7);
+      }
+    };
+
+    drawHalf('ai', WHEEL_AI_ORDERS, SQUAD.order, -split);
+    drawHalf('form', WHEEL_FORM_ORDERS, SQUAD.form, split);
+
+    // Center Status Hub (shows both fixed orders when in deadzone, or hovered selection)
+    ctx.beginPath();
+    ctx.arc(cx, cy, innerR - 4, 0, TAU);
+    ctx.fillStyle = 'rgba(2, 11, 10, 0.95)';
+    ctx.fill();
+    ctx.strokeStyle = GAME.wheelSide ? G : AMBER;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (GAME.wheelSide === 'ai' && GAME.wheelSel >= 0) {
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 10px "Bahnschrift", Consolas, monospace';
+      ctx.fillText('ИИ КРЫЛА', cx, cy - 10);
+      ctx.fillStyle = G;
+      ctx.font = '700 10.5px "Bahnschrift", Consolas, monospace';
+      ctx.fillText(WHEEL_AI_ORDERS[GAME.wheelSel].label, cx, cy + 5);
+    } else if (GAME.wheelSide === 'form' && GAME.wheelSel >= 0) {
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 10px "Bahnschrift", Consolas, monospace';
+      ctx.fillText('СТРОЙ', cx, cy - 10);
+      ctx.fillStyle = G;
+      ctx.font = '700 11px "Bahnschrift", Consolas, monospace';
+      ctx.fillText(WHEEL_FORM_ORDERS[GAME.wheelSel].label, cx, cy + 5);
+    } else {
+      const curAi = SQUAD_ORDERS[SQUAD.order] || 'СВОБ. ОХОТА';
+      const curFm = SQUAD_FORMATIONS[SQUAD.form] || 'КЛИН';
+      ctx.fillStyle = AMBER;
+      ctx.font = '700 9px "Bahnschrift", Consolas, monospace';
+      ctx.fillText('● ' + curAi.slice(0, 11), cx, cy - 8);
+      ctx.fillStyle = G;
+      ctx.fillText('● ' + curFm, cx, cy + 8);
+    }
+
+    // Virtual cursor ray + reticle dot
+    const px = cx + clamp(GAME.wheelX, -outerR, outerR);
+    const py = cy + clamp(GAME.wheelY, -outerR, outerR);
+    ctx.strokeStyle = GAME.wheelSide ? '#ffffff' : G_DIM;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(px, py); ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(px, py, 4.2, 0, TAU); ctx.fill();
+
+    // Clean bottom micro-hint under the wheel
+    ctx.fillStyle = G_DIM;
+    ctx.font = '600 10px "Bahnschrift", Consolas, monospace';
+    ctx.fillText('[ЛКМ] ЗАФИКСИРОВАТЬ · ОТПУСТИ [TAB] ПРИМЕНИТЬ · [ПКМ] ОТМЕНА', cx, cy + outerR + 22);
+
+    ctx.restore();
+  },
+
+  /* ---- Authentic Military Fighter Jet HUD ---- */
+  drawFighterHUD(p, pullUp) {
+    const ctx = this.hCtx;
+    if (!ctx) return;
+    ctx.clearRect(0, 0, this.hCanvas.width, this.hCanvas.height);
+    if (!GAME.alive) return;
+
+    const pr = this.hPR, W = this.hW, H = this.hH;
+    const cx = W * 0.5, cy = H * 0.5;
+    const hr = Math.round(PAL.hud.r * 255), hg = Math.round(PAL.hud.g * 255), hb = Math.round(PAL.hud.b * 255);
+    const G = CFG.colors.hud;
+    const G_DIM = `rgba(${hr}, ${hg}, ${hb}, 0.55)`;
+    const G_SOFT = `rgba(${hr}, ${hg}, ${hb}, 0.28)`;
+    const G_GLOW = `rgba(${hr}, ${hg}, ${hb}, 0.78)`;
+    const WARN = CFG.colors.warn;
+    const AMBER = CFG.colors.flare;
+
+    ctx.save();
+    ctx.scale(pr, pr);
+
+    // Damaged Avionics / HUD CRT Glitch Jitter & Static Scanlines
+    if (GAME.sysDmg.hud > 0.05 && GAME.hudGlitchAmt > 0.05) {
+      const ga = GAME.hudGlitchAmt;
+      if (Math.random() < ga * 0.22) {
+        // Brief horizontal scanline dropout
+        ctx.fillStyle = `rgba(${hr}, ${hg}, ${hb}, ${(0.08 + ga * 0.14).toFixed(3)})`;
+        for (let k = 0; k < 5; k++) {
+          ctx.fillRect(0, rand(0, H), W, rand(1.5, 4.5));
+        }
+        ctx.restore();
+        return;
+      }
+      ctx.translate(rand(-4, 4) * ga, rand(-2, 2) * ga);
+      ctx.fillStyle = `rgba(${hr}, ${hg}, ${hb}, ${(0.06 + ga * 0.12).toFixed(3)})`;
+      for (let k = 0; k < 4; k++) ctx.fillRect(rand(0, W * 0.4), rand(0, H), rand(W * 0.2, W * 0.65), rand(1, 2.5));
+    }
+
+    // Clean Optical Pod overlay while watching Bomb/Missile Cam!
+    if (GAME.ordCam.active) {
+      this.drawOrdnanceOverlay(ctx, W, H, G, G_DIM, G_GLOW, AMBER);
+      ctx.restore();
+      return;
+    }
+
+    const isCockpit = GAME.camMode === 'cockpit';
+    const isFlightCam = GAME.camMode !== 'tactical' && GAME.camMode !== 'cinematic';
+
+    const boxH = clamp(H * (isCockpit ? 0.78 : 0.70), 330, 600);
+    const boxW = clamp(Math.min(W * 0.56, boxH * 1.12), 360, 680);
+    const halfW = boxW * 0.5, halfH = boxH * 0.5;
+    const topY = Math.max(26, cy - halfH);
+    const botY = Math.min(H - 96, cy + halfH);
+    const leftX = cx - halfW * 0.78;
+    const rightX = cx + halfW * 0.78;
+
+    _hVel.copy(p.vel);
+    if (_hVel.lengthSq() > 1) _hVel.normalize(); else _hVel.copy(p.dir);
+
+    const hdgFloat = ((-Math.atan2(p.dir.x, p.dir.z) / DEG) % 360 + 360) % 360;
+    const hdgInt = Math.round(hdgFloat) % 360;
+    const kmhFloat = GAME.speedToKmh(p.speed);
+    const kmh = Math.round(kmhFloat);
+    const altMSL = Math.max(0, Math.round(p.pos.y * 10));
+    const altAGL = Math.max(0, Math.round(p.agl * 10));
+    const fpmPitch = Math.asin(clamp(_hVel.y, -0.999, 0.999));
+    const hRot = Math.atan2(CAM.right.y, CAM.upv.y);
+
+    let planeRoll = 0;
+    _hU0.copy(UP).addScaledVector(p.dir, -p.dir.y);
+    if (_hU0.lengthSq() > 0.004) {
+      _hU0.normalize();
+      _hR0.crossVectors(p.dir, _hU0).normalize();
+      planeRoll = Math.atan2(p.up.dot(_hR0), p.up.dot(_hU0));
+    }
+    const inverted = p.up.y < -0.15;
+
+    let nx = cx, ny = cy, hasNose = false;
+    let fx = cx, fy = cy, hasFpm = false;
+    if (isFlightCam) {
+      _hProj.copy(p.pos).addScaledVector(p.dir, 220).project(camera);
+      if (_hProj.z < 1) { nx = (_hProj.x * 0.5 + 0.5) * W; ny = (-_hProj.y * 0.5 + 0.5) * H; hasNose = true; }
+      _hProj.copy(p.pos).addScaledVector(_hVel, 220).project(camera);
+      if (_hProj.z < 1) { fx = (_hProj.x * 0.5 + 0.5) * W; fy = (-_hProj.y * 0.5 + 0.5) * H; hasFpm = true; }
+    }
+
+    const t = GAME.target && GAME.target.alive ? GAME.target : null;
+    const tDist = t ? t.pos.distanceTo(p.pos) : 0;
+    const activeW = GAME.getActiveWeapon();
+
+    ctx.lineCap = 'square';
+    ctx.lineJoin = 'miter';
+    ctx.strokeStyle = G;
+    ctx.fillStyle = G;
+
+    // 3D Vector Cockpit frame is rendered in true 3D space via GAME.drawCockpit3D()
+
+    /* ---- 2. Top Heading Tape ---- */
+    {
+      const tapeW = clamp(boxW * 0.54, 210, 340);
+      const tapeY = topY + 26;
+      const pxPerDeg = tapeW / 46;
+
+      ctx.font = HUD_FONT_LG; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      ctx.fillText(String(hdgInt).padStart(3, '0'), cx, tapeY - 6);
+
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(cx - 5, tapeY + 11); ctx.lineTo(cx, tapeY + 4); ctx.lineTo(cx + 5, tapeY + 11); ctx.stroke();
+
+      ctx.save(); ctx.beginPath(); ctx.rect(cx - tapeW * 0.5, tapeY - 22, tapeW, 30); ctx.clip();
+      ctx.lineWidth = 1.3; ctx.font = HUD_FONT_SM; ctx.textBaseline = 'bottom';
+      const baseDeg = Math.floor(hdgFloat / 5) * 5;
+      for (let d = baseDeg - 30; d <= baseDeg + 30; d += 5) {
+        const x = cx + (d - hdgFloat) * pxPerDeg;
+        if (Math.abs(x - cx) < 22) continue;
+        const major = ((d % 10) + 10) % 10 === 0;
+        ctx.beginPath(); ctx.moveTo(x, tapeY); ctx.lineTo(x, tapeY - (major ? 7 : 4)); ctx.stroke();
+        if (major) {
+          const disp = (((d % 360) + 360) % 360) / 10;
+          const card = disp === 0 ? 'С' : disp === 9 ? 'В' : disp === 18 ? 'Ю' : disp === 27 ? 'З' : String(Math.round(disp)).padStart(2, '0');
+          ctx.fillText(card, x, tapeY - 9);
+        }
+      }
+      if (t) {
+        const tHdg = ((-Math.atan2(t.pos.x - p.pos.x, t.pos.z - p.pos.z) / DEG) % 360 + 360) % 360;
+        let dAng = tHdg - hdgFloat;
+        while (dAng > 180) dAng -= 360;
+        while (dAng < -180) dAng += 360;
+        const bx = clamp(cx + dAng * pxPerDeg, cx - tapeW * 0.5 + 5, cx + tapeW * 0.5 - 5);
+        ctx.save(); ctx.strokeStyle = GAME.locked ? WARN : G; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(bx, tapeY + 1); ctx.lineTo(bx + 4, tapeY + 5); ctx.lineTo(bx, tapeY + 9); ctx.lineTo(bx - 4, tapeY + 5); ctx.closePath(); ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+
+      ctx.strokeStyle = G_DIM; ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.moveTo(cx - tapeW * 0.5, tapeY); ctx.lineTo(cx - 20, tapeY); ctx.moveTo(cx + 20, tapeY); ctx.lineTo(cx + tapeW * 0.5, tapeY); ctx.stroke();
+      ctx.strokeStyle = G;
+    }
+
+    /* ---- 3. Left Airspeed Box (КМ/Ч) + Vertical Tape + White Sound Barrier Zone (0.8–1.0M) + Smooth Throttle ---- */
+    const sosKmh = GAME.speedOfSoundKmh(altMSL);
+    const sbMin = sosKmh * 0.80, sbMax = sosKmh * 1.00;
+    const inSoundBarrier = kmhFloat >= sbMin && kmhFloat <= sbMax;
+    {
+      const spdY = cy - boxH * 0.14, tapeX = leftX - 8, tapeH = clamp(boxH * 0.34, 110, 180), pxPerKmh = tapeH / 480;
+      const tTop = spdY - tapeH * 0.5, tBot = spdY + tapeH * 0.5;
+      ctx.save(); ctx.beginPath(); ctx.rect(tapeX - 58, tTop, 62, tapeH); ctx.clip();
+
+      // Base tape spine
+      ctx.strokeStyle = G_DIM; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(tapeX, tTop); ctx.lineTo(tapeX, tBot); ctx.stroke();
+
+      // White transonic / sound barrier range indicator (0.80..1.00 Mach)
+      const ySbTop = spdY - (sbMax - kmhFloat) * pxPerKmh;
+      const ySbBot = spdY - (sbMin - kmhFloat) * pxPerKmh;
+      if (ySbBot >= tTop && ySbTop <= tBot) {
+        const y0 = Math.max(tTop, ySbTop), y1 = Math.min(tBot, ySbBot);
+        ctx.save();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+        ctx.fillRect(tapeX - 10, y0, 10, Math.max(1, y1 - y0));
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+        ctx.fillRect(tapeX - 1.6, y0, 3.2, Math.max(2, y1 - y0));
+        // Crisp white start (0.8M) and end (1.0M) boundary brackets
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        if (ySbBot >= tTop && ySbBot <= tBot) { ctx.moveTo(tapeX - 13, ySbBot); ctx.lineTo(tapeX + 2, ySbBot); }
+        if (ySbTop >= tTop && ySbTop <= tBot) { ctx.moveTo(tapeX - 13, ySbTop); ctx.lineTo(tapeX + 2, ySbTop); }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Speed ticks & labels (ticks inside 0.8..1.0 Mach highlighted in crisp white)
+      ctx.font = HUD_FONT_SM; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      const baseKmh = Math.floor(kmhFloat / 50) * 50;
+      for (let v = baseKmh - 300; v <= baseKmh + 300; v += 50) {
+        if (v < 0) continue;
+        const y = spdY - (v - kmhFloat) * pxPerKmh;
+        if (Math.abs(y - spdY) < 13) continue;
+        const inSB = v >= sbMin && v <= sbMax;
+        ctx.strokeStyle = inSB ? '#ffffff' : G;
+        ctx.fillStyle = inSB ? '#ffffff' : G;
+        ctx.lineWidth = inSB ? 1.5 : 1.2;
+        const major = v % 100 === 0;
+        ctx.beginPath(); ctx.moveTo(tapeX, y); ctx.lineTo(tapeX - (major ? 9 : 5), y); ctx.stroke();
+        if (major) ctx.fillText(String(v), tapeX - 12, y);
+      }
+      ctx.restore();
+
+      const lowSpd = GAME.stalling || GAME.inSpin || kmh < Math.round((GAME.aircraft.stallKmh || 240) * 1.25);
+      const boxCol = lowSpd ? WARN : inSoundBarrier ? '#ffffff' : G;
+      const boxGlow = lowSpd ? WARN : inSoundBarrier ? 'rgba(255, 255, 255, 0.85)' : G_GLOW;
+      ctx.lineWidth = 1.5; ctx.strokeStyle = boxCol; ctx.fillStyle = boxCol;      ctx.beginPath(); ctx.moveTo(tapeX + 2, spdY); ctx.lineTo(tapeX + 8, spdY - 9); ctx.lineTo(tapeX + 58, spdY - 9); ctx.lineTo(tapeX + 58, spdY + 9); ctx.lineTo(tapeX + 8, spdY + 9); ctx.closePath(); ctx.stroke();
+      ctx.font = HUD_FONT; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(String(kmh), tapeX + 54, spdY + 0.5);
+
+      ctx.font = HUD_FONT_SM; ctx.textAlign = 'left';
+      ctx.fillStyle = inSoundBarrier ? '#ffffff' : G_DIM;
+      ctx.fillText('КМ/Ч', tapeX + 8, spdY + 18);
+
+      const thrPct = Math.round(GAME.thrActual * 100), isAB = GAME.thrActual > 1.04;
+      const thrCol = GAME.airbrake ? WARN : isAB ? AMBER : G;
+      ctx.fillStyle = thrCol;
+      ctx.fillText(GAME.airbrake ? `ТОРМ ${thrPct}%` : isAB ? `ФОРС ${thrPct}%` : `ТЯГА ${thrPct}%`, tapeX + 8, spdY - 17);
+
+      // Compact smooth throttle gauge (actual spool fill + MIL detent + white wheel target pip)
+      const tbX = tapeX + 8, tbY = spdY - 29, tbW = 50, tbH = 4;
+      const actF = clamp((GAME.thrActual - 0.12) / 1.23, 0, 1);
+      const setF = clamp((GAME.thrSetting - 0.12) / 1.23, 0, 1);
+      const milX = tbX + ((1.0 - 0.12) / 1.23) * tbW;
+      ctx.strokeStyle = G_SOFT; ctx.lineWidth = 1;
+      ctx.strokeRect(tbX, tbY, tbW, tbH);
+      ctx.fillStyle = thrCol;
+      ctx.fillRect(tbX + 1, tbY + 1, Math.max(0, (tbW - 2) * actF), tbH - 2);
+      ctx.strokeStyle = AMBER; ctx.beginPath(); ctx.moveTo(milX, tbY - 1); ctx.lineTo(milX, tbY + tbH + 1); ctx.stroke();
+      const pipX = tbX + setF * tbW;
+      ctx.fillStyle = '#ffffff';      ctx.fillRect(pipX - 1, tbY - 1.5, 2, tbH + 3);
+
+      ctx.fillStyle = G; ctx.strokeStyle = G;    }
+
+    /* ---- 4. Right Altitude Box + Vertical Tape + VSI + Radar Altitude ---- */
+    {
+      const altY = cy - boxH * 0.14, tapeX = rightX + 8, tapeH = clamp(boxH * 0.34, 110, 180), pxPerM = tapeH / 800;
+      ctx.save(); ctx.beginPath(); ctx.rect(tapeX - 4, altY - tapeH * 0.5, 58, tapeH); ctx.clip();
+      ctx.strokeStyle = G_DIM; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(tapeX, altY - tapeH * 0.5); ctx.lineTo(tapeX, altY + tapeH * 0.5); ctx.stroke();
+      ctx.strokeStyle = G; ctx.font = HUD_FONT_SM; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      const baseM = Math.floor(altMSL / 100) * 100;
+      for (let v = baseM - 600; v <= baseM + 600; v += 100) {
+        if (v < 0) continue;
+        const y = altY - (v - altMSL) * pxPerM;
+        if (Math.abs(y - altY) < 13) continue;
+        ctx.beginPath(); ctx.moveTo(tapeX, y); ctx.lineTo(tapeX + (v % 500 === 0 ? 9 : 5), y); ctx.stroke();
+        if (v % 200 === 0) ctx.fillText(String(v), tapeX + 11, y);
+      }
+      ctx.restore();
+
+      ctx.lineWidth = 1.5; ctx.strokeStyle = G;
+      ctx.beginPath(); ctx.moveTo(tapeX - 2, altY); ctx.lineTo(tapeX - 8, altY - 9); ctx.lineTo(tapeX - 58, altY - 9); ctx.lineTo(tapeX - 58, altY + 9); ctx.lineTo(tapeX - 8, altY + 9); ctx.closePath(); ctx.stroke();
+      ctx.font = HUD_FONT; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(String(altMSL), tapeX - 11, altY + 0.5);
+
+      ctx.font = HUD_FONT_SM;
+      const vsiInt = Math.round(GAME.vsi);
+      ctx.fillText(`${vsiInt >= 0 ? '+' : ''}${vsiInt} М/С`, tapeX - 8, altY - 17);
+
+      const lowAlt = altAGL < 220;
+      ctx.fillStyle = lowAlt ? WARN : G;      ctx.fillText(`РВ ${String(altAGL).padStart(4, ' ')}`, tapeX - 8, altY + 21);
+      ctx.fillStyle = G;    }
+
+    /* ---- 5. Lower-Left Aerodynamic Telemetry Stack ---- */
+    {
+      const lx = leftX + 2, ly = cy + boxH * 0.08, lh = 17;
+      ctx.font = HUD_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      const highAoa = Math.abs(GAME.aoa) > 16;
+      ctx.fillStyle = GAME.stalling || GAME.inSpin ? WARN : highAoa ? AMBER : G;
+      ctx.fillText(`α  ${GAME.aoa.toFixed(1)}`, lx, ly);
+
+      ctx.fillStyle = inSoundBarrier ? '#ffffff' : GAME.mach >= 1.0 ? AMBER : G;
+      ctx.fillText(`M  ${GAME.mach.toFixed(2)}`, lx, ly + lh);
+
+      const gCrit = Math.abs(GAME.gLoad) >= 9.0 || (GAME.kmh > 2000 && Math.abs(GAME.gLoad) > 4.8);
+      ctx.fillStyle = gCrit ? WARN : Math.abs(GAME.gLoad) > 6.0 ? AMBER : G;
+      ctx.fillText(`G  ${GAME.gLoad.toFixed(1)}`, lx, ly + lh * 2);
+
+      ctx.fillStyle = G; ctx.font = HUD_FONT_SM;
+      ctx.fillText(`МАКС G ${GAME.maxG.toFixed(1)}`, lx, ly + lh * 3 + 4);
+
+      const hpPct = Math.ceil((GAME.hp / GAME.maxHp) * 100), hpCrit = hpPct <= 30, hpY = ly + lh * 4 + 10;
+      ctx.fillStyle = hpCrit ? WARN : G;      ctx.fillText(`КОРПУС ${String(hpPct).padStart(3, ' ')}%`, lx, hpY);
+
+      const barW = 78, barH = 5, barY = hpY + 8;
+      ctx.strokeStyle = hpCrit ? WARN : G_DIM; ctx.lineWidth = 1;
+      ctx.strokeRect(lx, barY, barW, barH);
+      ctx.fillRect(lx + 1, barY + 1, Math.max(0, (barW - 2) * clamp(GAME.hp / GAME.maxHp, 0, 1)), barH - 2);
+
+      // Localized Subsystem Damage indicators (WNG / ENG / HUD)
+      const sd = GAME.sysDmg;
+      const dmgTags = [];
+      if (sd.wing   > 0.05) dmgTags.push([sd.wingSide > 0 ? 'КРЛ-П' : 'КРЛ-Л', sd.wing]);
+      if (sd.engine > 0.05) dmgTags.push(['ДВИГ', sd.engine]);
+      if (sd.hud    > 0.05) dmgTags.push(['ИЛС', sd.hud]);
+      if (dmgTags.length) {
+        const sy = barY + 15;
+        ctx.font = '700 10px "Bahnschrift", Consolas, monospace';
+        let sx = lx;
+        const blink = (Math.floor(T * 5) % 2) === 0;
+        for (const [tag, sev] of dmgTags) {
+          const crit = sev >= 0.60;
+          const col = crit ? (blink ? WARN : '#ffffff') : AMBER;
+          ctx.fillStyle = col; ctx.strokeStyle = col;          const tw = tag.length * 6.5 + 8;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(sx, sy - 6, tw, 12);
+          ctx.fillText(tag, sx + 4, sy + 0.5);
+          sx += tw + 5;
+        }
+      }
+      ctx.fillStyle = G; ctx.strokeStyle = G;    }
+
+    /* ---- 6. Lower-Right Mode, Lock/CCIP Status, Flares, Target & Clock ---- */
+    {
+      const rx = rightX - 2, ry = cy + boxH * 0.08, lh = 17;
+      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+
+      ctx.font = HUD_FONT;
+      let modeLbl = activeW ? activeW.name : GAME.aircraft.gun.short;
+      let modeCol = G;
+      if (GAME.laserT > 0) { modeLbl = 'ЛАЗЕР ОГОНЬ'; modeCol = AMBER; }
+      else if (activeW && activeW.cat === 'bomb') { modeLbl = `СБРОС ${activeW.name}`; modeCol = AMBER; }
+      else if (activeW && activeW.guided) {
+        if (GAME.locked) { modeLbl = `${activeW.name} ЗАХВАТ`; modeCol = WARN; }
+        else if (GAME.lockProgress > 0.02) { modeLbl = `ПОИСК ${Math.round(GAME.lockProgress * 100)}%`; modeCol = AMBER; }
+      }
+      ctx.fillStyle = modeCol;      ctx.fillText(modeLbl, rx, ry);
+
+      ctx.font = HUD_FONT_SM;
+      if (activeW && activeW.guided) {
+        const bw = 82, bx = rx - bw, by = ry + lh - 3;
+        ctx.strokeStyle = GAME.locked ? WARN : G_SOFT; ctx.lineWidth = 1; ctx.strokeRect(bx, by, bw, 6);
+        ctx.fillStyle = GAME.locked ? WARN : AMBER; ctx.fillRect(bx + 1, by + 1, (bw - 2) * clamp(GAME.lockProgress, 0, 1), 4);
+      } else if (activeW && activeW.cat === 'bomb') {
+        ctx.fillStyle = AMBER;        ctx.fillText(`РАДИУС ${activeW.radius} М`, rx, ry + lh);
+      } else {
+        ctx.fillStyle = G_DIM;
+        ctx.fillText(activeW ? activeW.title.slice(0, 18) : GAME.aircraft.gun.name, rx, ry + lh);
+      }
+
+      const flrMax = GAME.getTuningBonuses().flareMax;
+      const flrCh = GAME.flareCharges;
+      const flrRdy = flrCh > 0;
+      const flrTxt = flrMax > 1
+        ? (flrCh >= flrMax ? `[X] ЛТЦ ${flrCh}/${flrMax}` : `[X] ЛТЦ ${flrCh}/${flrMax} ${GAME.flareCd.toFixed(1)}С`)
+        : `[X] ЛТЦ ${flrRdy ? 'ГОТ' : GAME.flareCd.toFixed(1) + 'С'}`;
+      ctx.fillStyle = flrRdy ? G : G_DIM;      ctx.fillText(flrTxt, rx, ry + lh * 2 + 2);
+
+      ctx.fillStyle = t ? (GAME.locked ? WARN : G) : G_DIM;
+      ctx.fillText(t ? `${(tDist / 100).toFixed(1)} КМ ${t.name}` : '[СКМ] НЕТ ЦЕЛИ', rx, ry + lh * 3 + 4);
+
+      const mm = String(Math.floor(GAME.runT / 60)).padStart(2, '0');
+      const ss = String(Math.floor(GAME.runT % 60)).padStart(2, '0');
+      const cs = String(Math.floor((GAME.runT % 1) * 100)).padStart(2, '0');
+      ctx.fillStyle = G_DIM;      ctx.fillText(`ВР ${mm}.${ss}.${cs}`, rx, ry + lh * 4 + 4);
+      ctx.fillStyle = G; ctx.strokeStyle = G;
+    }
+
+    /* ---- 7. Pitch Ladder, True FPM, CCIP Drop Line, Gun Sight, Mouse Aim Ring & Bank Scale ---- */
+    if (isFlightCam && hasNose) {
+      const pxPerRad = (H * 0.5) / Math.tan(camera.fov * DEG * 0.5);
+      const ladX = hasFpm ? fx : nx, ladY = hasFpm ? fy : ny;
+
+      if (this.showHorizon) {
+        const clipR = Math.min(halfW * 0.72, halfH * 0.78);
+        ctx.save(); ctx.beginPath(); ctx.rect(cx - clipR, topY + 34, clipR * 2, (botY - topY) - 66); ctx.clip();
+        ctx.translate(ladX, ladY); ctx.rotate(hRot);
+
+        const stepDeg = isCockpit ? 5 : 10, gap = isCockpit ? 38 : 34, rungW = isCockpit ? 46 : 38, horizW = isCockpit ? 130 : 102;
+        ctx.font = HUD_FONT_SM; ctx.textBaseline = 'middle';
+
+        for (let deg = -80; deg <= 80; deg += stepDeg) {
+          const y = (fpmPitch - deg * DEG) * pxPerRad;
+          if (Math.abs(y) > clipR + 30) continue;
+          const fade = clamp(1 - Math.abs(y) / (clipR * 1.08), 0, 1);
+          const a = (isCockpit ? 0.85 : 0.65) * fade;
+          if (a < 0.04) continue;
+          ctx.strokeStyle = `rgba(${hr}, ${hg}, ${hb}, ${a.toFixed(3)})`;
+          ctx.fillStyle = ctx.strokeStyle;
+
+          if (deg === 0) {
+            ctx.lineWidth = 1.7; ctx.setLineDash([]);
+            ctx.beginPath(); ctx.moveTo(-gap - horizW, y); ctx.lineTo(-gap, y); ctx.moveTo(gap, y); ctx.lineTo(gap + horizW, y); ctx.stroke();
+          } else {
+            const up = deg > 0, tick = up ? 7 : -7;
+            ctx.lineWidth = 1.35; ctx.setLineDash(up ? [] : [5, 4]);
+            ctx.beginPath();
+            ctx.moveTo(-gap - rungW, y); ctx.lineTo(-gap, y); ctx.lineTo(-gap, y + tick);
+            ctx.moveTo(gap + rungW, y); ctx.lineTo(gap, y); ctx.lineTo(gap, y + tick);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            const lbl = String(Math.abs(deg));
+            ctx.textAlign = 'right'; ctx.fillText(lbl, -gap - rungW - 5, y);
+            ctx.textAlign = 'left';  ctx.fillText(lbl, gap + rungW + 5, y);
+          }
+        }
+        ctx.restore();
+      }
+
+      if (hasFpm) {
+        ctx.save(); ctx.translate(clamp(fx, 28, W - 28), clamp(fy, 28, H - 28)); ctx.rotate(hRot);
+        ctx.strokeStyle = GAME.stalling || GAME.inSpin ? WARN : G_DIM;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(0, 0, 6.5, 0, TAU); ctx.moveTo(-16, 0); ctx.lineTo(-6.5, 0); ctx.moveTo(6.5, 0); ctx.lineTo(16, 0); ctx.moveTo(0, -6.5); ctx.lineTo(0, -13); ctx.stroke();
+        ctx.restore();
+      }
+
+      if (GAME.ccip.valid) {
+        _hProj.copy(GAME.ccip.pos).project(camera);
+        if (_hProj.z < 1) {
+          const ix = (_hProj.x * 0.5 + 0.5) * W, iy = (-_hProj.y * 0.5 + 0.5) * H;
+          if (ix > -60 && ix < W + 60 && iy > -60 && iy < H + 60) {
+            ctx.save();
+            ctx.strokeStyle = `rgba(${hr}, ${hg}, ${hb}, 0.72)`; ctx.lineWidth = 1.2; ctx.setLineDash([5, 5]);
+            ctx.beginPath(); ctx.moveTo(ladX, ladY); ctx.lineTo(ix, iy); ctx.stroke(); ctx.setLineDash([]);
+            ctx.strokeStyle = AMBER; ctx.fillStyle = AMBER; ctx.lineWidth = 1.6;
+            ctx.beginPath(); ctx.arc(ix, iy, 11, 0, TAU); ctx.stroke();
+            ctx.beginPath(); ctx.arc(ix, iy, 2.0, 0, TAU); ctx.fill();
+            ctx.font = HUD_FONT_SM; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+            ctx.fillText(`СБРОС [ПРОБЕЛ] · ${GAME.ccip.time.toFixed(1)} С`, ix + 15, iy);
+            ctx.restore();
+          }
+        }
+      }
+
+      const sightR = isCockpit ? 26 : 21;
+      ctx.save(); ctx.translate(nx, ny);
+      ctx.strokeStyle = G; ctx.lineWidth = isCockpit ? 2.2 : 1.8;
+      ctx.beginPath(); ctx.arc(0, 0, sightR, 0, TAU); ctx.stroke();
+
+      if (t && tDist < 420) {
+        const rangeFrac = clamp(1 - tDist / 420, 0.05, 1);
+        ctx.strokeStyle = GAME.locked ? WARN : G; ctx.lineWidth = 3.2;
+        ctx.beginPath(); ctx.arc(0, 0, sightR - 3.5, -Math.PI * 0.5, -Math.PI * 0.5 + rangeFrac * TAU); ctx.stroke();
+        ctx.strokeStyle = G;      }
+
+      ctx.fillStyle = G; ctx.beginPath(); ctx.arc(0, 0, 1.8, 0, TAU); ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(0, -sightR); ctx.lineTo(0, -sightR - 8); ctx.moveTo(-sightR, 0); ctx.lineTo(-sightR - 11, 0); ctx.moveTo(sightR, 0); ctx.lineTo(sightR + 11, 0); ctx.moveTo(0, sightR); ctx.lineTo(0, sightR + 5); ctx.stroke();
+
+      if (GAME.hitMarkT > 0) {
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2;
+        const hsz = 9;
+        ctx.beginPath(); ctx.moveTo(-hsz, -hsz); ctx.lineTo(-4, -4); ctx.moveTo(hsz, -hsz); ctx.lineTo(4, -4); ctx.moveTo(-hsz, hsz); ctx.lineTo(-4, 4); ctx.moveTo(hsz, hsz); ctx.lineTo(4, 4); ctx.stroke();
+      }
+      ctx.restore();
+
+      if (!GAME.wheelOpen && GAME.takeoverT <= 0) {
+        _hProj.copy(p.pos).addScaledVector(GAME.aimDir, 220).project(camera);
+        if (_hProj.z < 1) {
+          const ax = clamp((_hProj.x * 0.5 + 0.5) * W, 24, W - 24);
+          const ay = clamp((-_hProj.y * 0.5 + 0.5) * H, 24, H - 24);
+          const distAim = Math.hypot(ax - nx, ay - ny);
+          ctx.save();
+          if (distAim > sightR + 14) {
+            ctx.strokeStyle = `rgba(${hr}, ${hg}, ${hb}, 0.42)`; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+            ctx.beginPath(); ctx.moveTo(nx + (ax - nx) / distAim * (sightR + 2), ny + (ay - ny) / distAim * (sightR + 2)); ctx.lineTo(ax - (ax - nx) / distAim * 16, ay - (ay - ny) / distAim * 16); ctx.stroke(); ctx.setLineDash([]);
+          }
+          ctx.strokeStyle = G; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(ax, ay, 15, 0, TAU); ctx.stroke();
+          ctx.fillStyle = '#eafff0'; ctx.beginPath(); ctx.arc(ax, ay, 1.6, 0, TAU); ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      {
+        const rollR = clamp(boxH * 0.33, 114, 170), rcy = cy + 2;
+        ctx.save(); ctx.strokeStyle = G_DIM; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(cx, rcy, rollR, Math.PI * 0.5 - 45 * DEG, Math.PI * 0.5 + 45 * DEG); ctx.stroke();
+        for (const aDeg of [-45, -30, -15, 0, 15, 30, 45]) {
+          const a = Math.PI * 0.5 + aDeg * DEG, len = aDeg === 0 ? 9 : (aDeg % 30 === 0 ? 7 : 4);
+          ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * rollR, rcy + Math.sin(a) * rollR); ctx.lineTo(cx + Math.cos(a) * (rollR + len), rcy + Math.sin(a) * (rollR + len)); ctx.stroke();
+        }
+        const pa = Math.PI * 0.5 + clamp(-planeRoll, -45 * DEG, 45 * DEG);
+        const px = cx + Math.cos(pa) * (rollR - 2), py = rcy + Math.sin(pa) * (rollR - 2);
+        ctx.save(); ctx.translate(px, py); ctx.rotate(pa + Math.PI * 0.5);
+        ctx.fillStyle = inverted ? WARN : G;        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-4.5, 8); ctx.lineTo(4.5, 8); ctx.closePath(); ctx.fill();
+        ctx.restore();
+        if (inverted) {
+          ctx.font = HUD_FONT_SM; ctx.textAlign = 'center'; ctx.fillStyle = WARN;          ctx.fillText(`ПЕРЕВЁРНУТ · ${Math.round(planeRoll / DEG)}°`, cx, rcy + rollR + 18);
+        }
+        ctx.restore();
+      }
+
+      if (pullUp && (Math.floor(T * 8) % 2) === 0) {
+        ctx.save(); ctx.strokeStyle = WARN; ctx.lineWidth = 2.6;
+        const bx = 54;
+        ctx.beginPath(); ctx.moveTo(cx - bx, cy - bx); ctx.lineTo(cx + bx, cy + bx); ctx.moveTo(cx + bx, cy - bx); ctx.lineTo(cx - bx, cy + bx); ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    /* ---- 8. Target Designator + Progressive Seeker Lock Reticle + LCOS Gun Lead ---- */
+    if (t) {
+      _hProj.copy(t.pos).project(camera);
+      const inFront = _hProj.z < 1;
+      const sx = (_hProj.x * 0.5 + 0.5) * W, sy = (-_hProj.y * 0.5 + 0.5) * H;
+      const onScr = inFront && sx > 24 && sx < W - 24 && sy > 24 && sy < H - 24;
+
+      if (onScr) {
+        const seeking = !GAME.locked && GAME.lockProgress > 0.02;
+        const col = GAME.locked ? WARN : seeking ? AMBER : G;
+        ctx.save(); ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.7;
+
+        const bs = 18, c = 7;
+        ctx.save(); ctx.translate(sx, sy);
+        if (GAME.locked) ctx.rotate(Math.PI * 0.25);
+        ctx.beginPath();
+        ctx.moveTo(-bs, -bs + c); ctx.lineTo(-bs, -bs); ctx.lineTo(-bs + c, -bs);
+        ctx.moveTo(bs - c, -bs);  ctx.lineTo(bs, -bs);  ctx.lineTo(bs, -bs + c);
+        ctx.moveTo(bs, bs - c);   ctx.lineTo(bs, bs);   ctx.lineTo(bs - c, bs);
+        ctx.moveTo(-bs + c, bs);  ctx.lineTo(-bs, bs);  ctx.lineTo(-bs, bs - c);
+        ctx.stroke(); ctx.restore();
+
+        if (seeking) {
+          const sr = lerp(38, 21, GAME.lockProgress);
+          ctx.save(); ctx.translate(sx, sy); ctx.strokeStyle = AMBER; ctx.lineWidth = 2.0;
+          ctx.beginPath(); ctx.arc(0, 0, sr, -Math.PI * 0.5, -Math.PI * 0.5 + GAME.lockProgress * TAU); ctx.stroke();
+          ctx.rotate(T * 4.5); ctx.lineWidth = 1.2;
+          for (let k = 0; k < 4; k++) {
+            const a = k * Math.PI * 0.5;
+            ctx.beginPath(); ctx.moveTo(Math.cos(a) * (sr + 3), Math.sin(a) * (sr + 3)); ctx.lineTo(Math.cos(a) * (sr + 9), Math.sin(a) * (sr + 9)); ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        ctx.font = HUD_FONT_SM; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+        const stTag = GAME.locked ? 'ЗАХВАТ ' : seeking ? `ПОИСК ${Math.round(GAME.lockProgress * 100)}% ` : '';
+        ctx.fillText(`${stTag}${t.name}`, sx + 22, sy - 4);
+        ctx.textBaseline = 'top';
+        ctx.fillText(`${(tDist / 100).toFixed(1)} КМ · HP ${Math.ceil(t.hp)}`, sx + 22, sy + 2);
+
+        if (isFlightCam && tDist < 280) {
+          _hLead.copy(t.pos).addScaledVector(t.vel, tDist / 195).project(camera);
+          if (_hLead.z < 1) {
+            const lx = (_hLead.x * 0.5 + 0.5) * W, ly = (-_hLead.y * 0.5 + 0.5) * H;
+            ctx.strokeStyle = 'rgba(255, 224, 130, 0.55)'; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+            ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(lx, ly); ctx.stroke(); ctx.setLineDash([]);
+            ctx.strokeStyle = AMBER; ctx.lineWidth = 1.6;
+            ctx.beginPath(); ctx.arc(lx, ly, 8, 0, TAU); ctx.stroke();
+            ctx.fillStyle = AMBER; ctx.beginPath(); ctx.arc(lx, ly, 1.5, 0, TAU); ctx.fill();
+          }
+        }
+        ctx.restore();
+      } else {
+        let dx = _hProj.x, dy = -_hProj.y;
+        if (!inFront) { dx = -dx; dy = -dy; }
+        const ang = Math.atan2(dy, dx);
+        const rx = Math.min(W * 0.42, halfW + 44), ry = Math.min(H * 0.40, halfH + 24);
+        const ax = cx + Math.cos(ang) * rx, ay = cy + Math.sin(ang) * ry;
+        ctx.save(); ctx.translate(ax, ay); ctx.rotate(ang + Math.PI * 0.5);
+        ctx.fillStyle = WARN;        ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(7, 7); ctx.lineTo(0, 3); ctx.lineTo(-7, 7); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Screen-space Sonic Boom shockwave ring & radial Mach flash when piercing Mach 1.0
+    if (GAME.sonicPulse > 0.01) {
+      const sp = GAME.sonicPulse;
+      const u = 1 - sp;
+      const maxDim = Math.hypot(W, H) * 0.55;
+      const rRing = lerp(42, maxDim, 1 - Math.pow(1 - u, 2.4));
+      const rInner = rRing * 0.76;
+      ctx.save();
+      ctx.strokeStyle = `rgba(225, 248, 255, ${(sp * 0.72).toFixed(3)})`;
+      ctx.lineWidth = 1.5 + sp * 3.5;
+      ctx.beginPath(); ctx.arc(cx, cy, rRing, 0, TAU); ctx.stroke();
+
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(sp * 0.40).toFixed(3)})`;
+      ctx.lineWidth = 1.0 + sp * 1.4;
+      ctx.beginPath(); ctx.arc(cx, cy, rInner, 0, TAU); ctx.stroke();
+
+      // Peripheral Mach compression rays around the ring
+      const rays = 16;
+      for (let k = 0; k < rays; k++) {
+        const a = (k / rays) * TAU;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        ctx.beginPath();
+        ctx.moveTo(cx + ca * rInner, cy + sa * rInner);
+        ctx.lineTo(cx + ca * (rRing + 28 * sp), cy + sa * (rRing + 28 * sp));
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Helper: compute 2D affine projection matrix from 3D world quad (tl, tr, bl) into screen canvas space
+    const projectMfd = (quad, sw, sh, drawFn) => {
+      if (!quad || !quad.valid) return;
+      _hProj.copy(quad.tl).project(camera);
+      const z0 = _hProj.z, x0 = (_hProj.x * 0.5 + 0.5) * W, y0 = (-_hProj.y * 0.5 + 0.5) * H;
+      _hProj.copy(quad.tr).project(camera);
+      const z1 = _hProj.z, x1 = (_hProj.x * 0.5 + 0.5) * W, y1 = (-_hProj.y * 0.5 + 0.5) * H;
+      _hProj.copy(quad.bl).project(camera);
+      const z2 = _hProj.z, x2 = (_hProj.x * 0.5 + 0.5) * W, y2 = (-_hProj.y * 0.5 + 0.5) * H;
+      if (z0 >= 1 || z1 >= 1 || z2 >= 1) return;
+      const a = (x1 - x0) / sw, b = (y1 - y0) / sw;
+      const c = (x2 - x0) / sh, d = (y2 - y0) / sh;
+      const area = Math.abs(a * d - b * c) * sw * sh;
+      if (area <= 350 || area >= W * H * 0.65) return;
+      ctx.save();
+      ctx.transform(a, b, c, d, x0, y0);
+      drawFn(sw, sh);
+      ctx.restore();
+    };
+
+    // Live 3D Cockpit Left MFD (SYS: Aircraft Wireframe Damage Schematic + Telemetry Bars + Tuning Mods)
+    if (isCockpit && GAME.cockpitLeftMfd && GAME.cockpitLeftMfd.valid) {
+      projectMfd(GAME.cockpitLeftMfd, 164, 164, (S) => {
+        const ac = GAME.aircraft, sd = GAME.sysDmg, blinkM = (Math.floor(T * 6) % 2) === 0;
+        ctx.fillStyle = 'rgba(2, 11, 10, 0.88)';
+        ctx.fillRect(0, 0, S, S);
+        // Subtle CRT grid
+        ctx.strokeStyle = `rgba(${hr},${hg},${hb},0.12)`; ctx.lineWidth = 1;
+        for (let k = 1; k < 4; k++) {
+          const pG = S * k / 4;
+          ctx.beginPath(); ctx.moveTo(pG, 0); ctx.lineTo(pG, S); ctx.moveTo(0, pG); ctx.lineTo(S, pG); ctx.stroke();
+        }
+        // Header
+        ctx.font = '700 10px "Bahnschrift", Consolas, monospace';
+        ctx.fillStyle = G; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        ctx.fillText('СИСТ', 6, 5);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = (GAME.hp / Math.max(1, GAME.maxHp)) < 0.35 ? WARN : G;
+        ctx.fillText(`HP ${Math.ceil(GAME.hp / Math.max(1, GAME.maxHp) * 100)}%`, S - 6, 5);
+
+        // Live top-down wireframe silhouette of our current aircraft!
+        const gl = GLYPHS[ac.glyph] || GLYPHS.arrow;
+        const jcx = S * 0.44, jcy = S * 0.48, jsc = 18.5;
+        ctx.lineWidth = 1.6;
+        for (let i = 0; i < gl.length; i += 6) {
+          const x0 = gl[i], z0 = gl[i + 2], x1 = gl[i + 3], z1 = gl[i + 5];
+          const mx = (x0 + x1) * 0.5, mz = (z0 + z1) * 0.5;
+          let col = G;
+          if (sd.wing > 0.05 && Math.sign(mx) === sd.wingSide && Math.abs(mx) > 0.45) col = blinkM ? WARN : AMBER;
+          else if (sd.engine > 0.05 && mz < -0.55) col = blinkM ? WARN : AMBER;
+          else if (sd.hud > 0.05 && mz > 0.65) col = blinkM ? WARN : AMBER;
+          ctx.strokeStyle = col;
+          ctx.beginPath();
+          ctx.moveTo(jcx + x0 * jsc, jcy - z0 * jsc);
+          ctx.lineTo(jcx + x1 * jsc, jcy - z1 * jsc);
+          ctx.stroke();
+        }
+
+        // Right-side vertical live THR / G / HULL bars inside Left MFD
+        const thrF = clamp(GAME.thrActual / 1.35, 0.04, 1);
+        const gF   = clamp(Math.abs(GAME.gLoad) / 9.0, 0.04, 1);
+        const hpF  = clamp(GAME.hp / Math.max(1, GAME.maxHp), 0, 1);
+        const mBars = [
+          ['Т', thrF, GAME.thrActual > 1.04 ? AMBER : G],
+          ['G', gF,   Math.abs(GAME.gLoad) > 5.8 ? WARN : G],
+          ['К', hpF,  hpF < 0.35 ? WARN : G]
+        ];
+        const bTop = 26, bH = 98;
+        ctx.font = '700 9px "Bahnschrift", Consolas, monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+        for (let i = 0; i < mBars.length; i++) {
+          const bx = S - 42 + i * 13;
+          ctx.strokeStyle = G_SOFT; ctx.lineWidth = 1; ctx.strokeRect(bx, bTop, 8, bH);
+          const fh = bH * mBars[i][1];
+          ctx.fillStyle = mBars[i][2]; ctx.fillRect(bx + 1, bTop + bH - fh + 1, 6, Math.max(1, fh - 2));
+          ctx.fillStyle = G_DIM; ctx.fillText(mBars[i][0], bx + 4, bTop + bH + 3);
+        }
+
+        // Footer: subsystem status OR equipped tuning mods
+        ctx.font = '700 9.5px "Bahnschrift", Consolas, monospace';
+        ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+        const dList = [];
+        if (sd.wing > 0.05) dList.push('КРЛ');
+        if (sd.engine > 0.05) dList.push('ДВГ');
+        if (sd.hud > 0.05) dList.push('ИЛС');
+        if (dList.length) {
+          ctx.fillStyle = blinkM ? WARN : '#ffffff';
+          ctx.fillText(`СБОЙ: ${dList.join(' ')}`, 6, S - 4);
+        } else {
+          const mods = GAME.activeTuning.filter(Boolean).map(id => TUNING_BY_ID[id].short);
+          ctx.fillStyle = mods.length ? AMBER : G_DIM;
+          ctx.fillText(mods.length ? `ТЮН: ${mods.join('·')}` : 'СИСТЕМЫ В НОРМЕ', 6, S - 4);
+        }
+      });
+    }
+
+    // Live 3D Cockpit Center UFC (WPN: Active Weapon / Flares / Attitude / Master Caution)
+    if (isCockpit && GAME.cockpitCenterMfd && GAME.cockpitCenterMfd.valid) {
+      projectMfd(GAME.cockpitCenterMfd, 210, 112, (SW, SH) => {
+        const blinkM = (Math.floor(T * 6) % 2) === 0;
+        ctx.fillStyle = 'rgba(2, 11, 10, 0.86)';
+        ctx.fillRect(0, 0, SW, SH);
+        ctx.strokeStyle = G_SOFT; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(0, 26); ctx.lineTo(SW, 26); ctx.moveTo(0, SH - 24); ctx.lineTo(SW, SH - 24); ctx.stroke();
+
+        // Top row: Active weapon & Flares
+        ctx.font = '700 11px "Bahnschrift", Consolas, monospace'; ctx.textBaseline = 'middle';
+        ctx.textAlign = 'left';
+        ctx.fillStyle = activeW ? (activeW.cat === 'bomb' ? AMBER : G) : G_DIM;
+        ctx.fillText(activeW ? `ОРЖ ${activeW.name}` : `ПШК ${GAME.aircraft.gun.short}`, 8, 13);
+        const ufcFlrMax = GAME.getTuningBonuses().flareMax;
+        const ufcFlrCh = GAME.flareCharges;
+        ctx.textAlign = 'right';
+        ctx.fillStyle = ufcFlrCh > 0 ? G : AMBER;
+        ctx.fillText(
+          ufcFlrMax > 1
+            ? (ufcFlrCh > 0 ? `ЛТЦ ${ufcFlrCh}/${ufcFlrMax}` : `ЛТЦ ${GAME.flareCd.toFixed(1)}`)
+            : (ufcFlrCh > 0 ? 'ЛТЦ ГОТ' : `ЛТЦ ${GAME.flareCd.toFixed(1)}`),
+          SW - 8, 13
+        );
+
+        // Center: mini artificial horizon roll line + active weapon ready bar
+        const rCx = SW * 0.5, rCy = SH * 0.5 - 2;
+        const cR = Math.cos(hRot) * 28, sR = Math.sin(hRot) * 28;
+        ctx.strokeStyle = G_DIM; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(rCx - cR, rCy - sR); ctx.lineTo(rCx + cR, rCy + sR); ctx.stroke();
+        ctx.fillStyle = G; ctx.beginPath(); ctx.arc(rCx, rCy, 2.5, 0, TAU); ctx.fill();
+        if (activeW) {
+          const cd = GAME.slotCd[GAME.activeSlot] || 0;
+          const maxCd = Math.max(0.1, activeW.cd * GAME.getTuningBonuses().weapCdMul);
+          const frac = cd <= 0 ? 1 : clamp(1 - cd / maxCd, 0, 1);
+          ctx.strokeStyle = G_SOFT; ctx.strokeRect(18, SH - 37, SW - 36, 7);
+          ctx.fillStyle = cd <= 0 ? (GAME.locked ? WARN : G) : AMBER;
+          ctx.fillRect(19, SH - 36, (SW - 38) * frac, 5);
+        }
+
+        // Bottom caution / tactical banner inside Center UFC
+        ctx.font = '700 10.5px "Bahnschrift", Consolas, monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        if (GAME.threatCount > 0) {
+          ctx.fillStyle = blinkM ? WARN : '#ffffff';
+          ctx.fillText(`⚠ РАКЕТА (${GAME.threatCount}) · [X]`, SW * 0.5, SH - 12);
+        } else if (GAME.tailThreat > 0) {
+          ctx.fillStyle = blinkM ? WARN : AMBER;
+          ctx.fillText(GAME.corridor.active ? `◈ КОРИДОР ${GAME.corridor.idx}/${GAME.corridor.total} · ${GAME.corridor.life.toFixed(1)}С` : '⚠ ВРАГ НА ХВОСТЕ!', SW * 0.5, SH - 12);
+        } else if (GAME.locked) {
+          ctx.fillStyle = WARN;
+          ctx.fillText('◆ ПУСК · ЗАХВАТ', SW * 0.5, SH - 12);
+        } else {
+          ctx.fillStyle = G_DIM;
+          ctx.fillText(`${GAME.aircraft.name.split(' ')[0]} · МАХ ${GAME.mach.toFixed(2)}`, SW * 0.5, SH - 12);
+        }
+      });
+    }
+
+    // Live 3D Cockpit MFD Radar (projected directly onto the 3D dashboard Right MFD with full parallax & Free Look!)
+    if (isCockpit && GAME.cockpitRadar && GAME.cockpitRadar.valid && this.rCanvas) {
+      const cr = GAME.cockpitRadar;
+      _hProj.copy(cr.tl).project(camera);
+      const z0 = _hProj.z, x0 = (_hProj.x * 0.5 + 0.5) * W, y0 = (-_hProj.y * 0.5 + 0.5) * H;
+      _hProj.copy(cr.tr).project(camera);
+      const z1 = _hProj.z, x1 = (_hProj.x * 0.5 + 0.5) * W, y1 = (-_hProj.y * 0.5 + 0.5) * H;
+      _hProj.copy(cr.bl).project(camera);
+      const z2 = _hProj.z, x2 = (_hProj.x * 0.5 + 0.5) * W, y2 = (-_hProj.y * 0.5 + 0.5) * H;
+
+      if (z0 < 1 && z1 < 1 && z2 < 1) {
+        const S = this.rSize;
+        const a = (x1 - x0) / S, b = (y1 - y0) / S;
+        const c = (x2 - x0) / S, d = (y2 - y0) / S;
+        const area = Math.abs(a * d - b * c) * S * S;
+        if (area > 400 && area < W * H * 0.65) {
+          ctx.save();
+          ctx.transform(a, b, c, d, x0, y0);
+          // Dark CRT MFD glass backing
+          ctx.fillStyle = 'rgba(2, 11, 10, 0.86)';
+          ctx.fillRect(0, 0, S, S);
+          // Crisp live tactical radar scope inside the 3D cockpit MFD
+          ctx.drawImage(this.rCanvas, 0, 0, S, S);
+          // Circular scope bezel + MFD telemetry header/footer
+          ctx.strokeStyle = `rgba(${hr},${hg},${hb},0.55)`;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath(); ctx.arc(S * 0.5, S * 0.5, S * 0.5 - 2, 0, TAU); ctx.stroke();
+          ctx.font = '700 10px "Bahnschrift", Consolas, monospace';
+          ctx.fillStyle = G;
+          ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+          ctx.fillText('РЛС', 5, 4);
+          ctx.textAlign = 'right';
+          ctx.fillText(`${(this.radarRange / 100).toFixed(1)}КМ`, S - 5, 4);
+          ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+          ctx.fillStyle = G_DIM;
+          ctx.fillText('[M] МАСШТ', 5, S - 3);
+          if (GAME.tailThreat > 0) {
+            ctx.textAlign = 'right';
+            ctx.fillStyle = (Math.floor(T * 6) % 2) === 0 ? WARN : '#ffffff';
+            ctx.fillText('ХВОСТ!', S - 5, S - 3);
+          }
+          ctx.restore();
+        }
+      }
+    }
+
+    // Procedural Evasion Corridor Next-Gate HUD Waypoint / Off-Screen Guidance Arrow
+    if (GAME.corridor && GAME.corridor.active && isFlightCam) {
+      const cg = GAME.corridor.gates[GAME.corridor.idx];
+      if (cg) {
+        const CYAN = CFG.colors.ally;
+        const gd = cg.pos.distanceTo(p.pos);
+        _hProj.copy(cg.pos).project(camera);
+        const inFront = _hProj.z < 1;
+        const gx = (_hProj.x * 0.5 + 0.5) * W, gy = (-_hProj.y * 0.5 + 0.5) * H;
+        const onScr = inFront && gx > 28 && gx < W - 28 && gy > 28 && gy < H - 28;
+        ctx.save();
+        ctx.strokeStyle = CYAN; ctx.fillStyle = CYAN;        if (onScr) {
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(gx, gy - 11); ctx.lineTo(gx + 11, gy); ctx.lineTo(gx, gy + 11); ctx.lineTo(gx - 11, gy);
+          ctx.closePath(); ctx.stroke();
+          ctx.font = HUD_FONT_SM; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+          ctx.fillText(`◈ ВРАТА ${GAME.corridor.idx + 1}/${GAME.corridor.total} · ${(gd / 100).toFixed(1)} КМ · ${Math.max(0, GAME.corridor.life).toFixed(1)}С`, gx, gy - 14);
+        } else {
+          let dx = _hProj.x, dy = -_hProj.y;
+          if (!inFront) { dx = -dx; dy = -dy; }
+          const ang = Math.atan2(dy, dx);
+          const rx = Math.min(W * 0.41, halfW + 38), ry = Math.min(H * 0.39, halfH + 22);
+          const ax = cx + Math.cos(ang) * rx, ay = cy + Math.sin(ang) * ry;
+          ctx.save();
+          ctx.translate(ax, ay); ctx.rotate(ang + Math.PI * 0.5);
+          ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(7, 7); ctx.lineTo(0, 3); ctx.lineTo(-7, 7); ctx.closePath(); ctx.fill();
+          ctx.restore();
+          ctx.font = HUD_FONT_SM; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(`ВРАТА ${GAME.corridor.idx + 1}/${GAME.corridor.total}`, ax - Math.cos(ang) * 24, ay - Math.sin(ang) * 24);
+        }
+        ctx.restore();
+      }
+    }
+
+    // Off-screen Nose Direction Chevron during Free Look (Alt) or Padlock (V) so pilot never loses orientation!
+    if ((GAME.freeLook || GAME.padlock) && isFlightCam) {
+      _hProj.copy(p.pos).addScaledVector(p.dir, 220).project(camera);
+      const noseInFront = _hProj.z < 1;
+      const nnx = (_hProj.x * 0.5 + 0.5) * W, nny = (-_hProj.y * 0.5 + 0.5) * H;
+      const noseOnScr = noseInFront && nnx > 26 && nnx < W - 26 && nny > 26 && nny < H - 26;
+      if (!noseOnScr) {
+        let dx = _hProj.x, dy = -_hProj.y;
+        if (!noseInFront) { dx = -dx; dy = -dy; }
+        const ang = Math.atan2(dy, dx);
+        const rx = Math.min(W * 0.43, halfW + 52), ry = Math.min(H * 0.41, halfH + 30);
+        const ax = cx + Math.cos(ang) * rx, ay = cy + Math.sin(ang) * ry;
+        ctx.save();
+        ctx.translate(ax, ay); ctx.rotate(ang + Math.PI * 0.5);
+        ctx.fillStyle = G;        ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(7, 7); ctx.lineTo(0, 3); ctx.lineTo(-7, 7); ctx.closePath(); ctx.fill();
+        ctx.restore();
+        ctx.save();
+        ctx.font = HUD_FONT_SM; ctx.fillStyle = G; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('НОС', ax - Math.cos(ang) * 20, ay - Math.sin(ang) * 20);
+        ctx.restore();
+      }
+    }
+
+    // Debug Enemy Engagement Ranges: screen-space telemetry labels & compact legend
+    if (GAME.debugRanges && ENEMIES.getRanges) {
+      ctx.save();
+      ctx.font = '600 10.5px "Bahnschrift", Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      for (const e of ENEMIES.list) {
+        if (!e.alive) continue;
+        const d = e.pos.distanceTo(p.pos);
+        if (d > 950) continue;
+        const ranges = ENEMIES.getRanges(e);
+        if (!ranges.length) continue;
+        _hProj.copy(e.pos).project(camera);
+        if (_hProj.z >= 1) continue;
+        const ex = (_hProj.x * 0.5 + 0.5) * W, ey = (-_hProj.y * 0.5 + 0.5) * H;
+        if (ex < 24 || ex > W - 24 || ey < 24 || ey > H - 24) continue;
+        const insideAny = ranges.some(rg => d <= rg.r);
+        const parts = ranges.map(rg => `${rg.tag} ${rg.r}(${(rg.r / SEA_CELL).toFixed(1).replace(/\.0$/, '')}кл)`);
+        const txt = `${parts.join(' · ')} | Д:${Math.round(d)}(${(d / SEA_CELL).toFixed(1)}кл)`;
+        const tw = ctx.measureText(txt).width + 10;
+        const by = ey + 14;
+        ctx.fillStyle = insideAny ? 'rgba(42, 8, 6, 0.82)' : 'rgba(2, 10, 12, 0.72)';
+        ctx.fillRect(ex - tw * 0.5, by - 2, tw, 15);
+        ctx.fillStyle = insideAny ? WARN : AMBER;
+        ctx.fillText(txt, ex, by);
+      }
+      // Compact legend strip at bottom-left
+      const leg = `◎ РАДИУСЫ ВРАГОВ (1 МОР.КЛ = ${SEA_CELL} ЕД) · ПЛМ КОРАБЛЕЙ: ${SHIP_MG_CELLS_MIN}–${SHIP_MG_CELLS_MAX} КЛ (${SHIP_MG_CELLS_MIN * SEA_CELL}–${SHIP_MG_CELLS_MAX * SEA_CELL}) · ЖЁЛТ: ПЛМ/ПВО · ОРАНЖ: ЗРК/РАК · КРАСН: БОСС`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.fillStyle = 'rgba(2, 10, 12, 0.76)';
+      const lw = ctx.measureText(leg).width + 14;
+      ctx.fillRect(14, H - 30, lw, 18);
+      ctx.fillStyle = AMBER;
+      ctx.fillText(leg, 21, H - 15);
+      ctx.restore();
+    }
+
+    // Debug Terrain Chunks: 3D center labels + live 6x6 frustum/fog culling matrix & stats strip
+    if (GAME.debugChunks && TERRAIN.getChunkDebugInfo) {
+      const ci = TERRAIN.getChunkDebugInfo(camera);
+      if (ci) {
+        const CYAN = CFG.colors.ally;
+        ctx.save();
+        ctx.font = '600 10.5px "Bahnschrift", Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        let curIx = -1, curIz = -1;
+        for (const c of ci.items) {
+          const isCur = p.pos.x >= c.minX && p.pos.x < c.maxX && p.pos.z >= c.minZ && p.pos.z < c.maxZ;
+          if (isCur) { curIx = c.ix; curIz = c.iz; }
+          if (c.status !== 'drawn') continue;
+          const cyW = TERRAIN.height(c.cx, c.cz) + 10;
+          _hProj.set(c.cx, cyW, c.cz).project(camera);
+          if (_hProj.z >= 1) continue;
+          const sx = (_hProj.x * 0.5 + 0.5) * W, sy = (-_hProj.y * 0.5 + 0.5) * H;
+          if (sx < 28 || sx > W - 28 || sy < 28 || sy > H - 28) continue;
+          const lbl = isCur ? `[${c.wx},${c.wz}] ★` : `[${c.wx},${c.wz}]`;
+          const tw = ctx.measureText(lbl).width + 8;
+          ctx.fillStyle = isCur ? 'rgba(6, 28, 34, 0.84)' : 'rgba(2, 10, 14, 0.68)';
+          ctx.fillRect(sx - tw * 0.5, sy - 7, tw, 14);
+          ctx.fillStyle = isCur ? '#ffffff' : CYAN;
+          ctx.fillText(lbl, sx, sy);
+        }
+
+        // Bottom-left compact 7x7 chunk culling matrix + live stats strip
+        const stripY = GAME.debugRanges ? H - 52 : H - 30;
+        const cellSz = 12, gap = 2, gridPx = ci.n * cellSz + (ci.n - 1) * gap;
+        const boxW2 = gridPx + 14, boxH2 = gridPx + 26;
+        const bx0 = 14, by0 = stripY - boxH2 - 6;
+
+        ctx.fillStyle = 'rgba(2, 10, 14, 0.82)';
+        ctx.fillRect(bx0, by0, boxW2, boxH2);
+        ctx.strokeStyle = 'rgba(79, 212, 255, 0.50)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx0, by0, boxW2, boxH2);
+
+        ctx.font = '700 9.5px "Bahnschrift", Consolas, monospace';
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        ctx.fillStyle = CYAN;
+        ctx.fillText(`▦ ЧАНКИ ${ci.n}×${ci.n}`, bx0 + 7, by0 + 4);
+
+        const gx0 = bx0 + 7, gy0 = by0 + 18;
+        for (const c of ci.items) {
+          const rx = gx0 + c.ix * (cellSz + gap);
+          const ry = gy0 + c.iz * (cellSz + gap);
+          if (c.status === 'drawn') ctx.fillStyle = 'rgba(79, 212, 255, 0.72)';
+          else if (c.status === 'frustum') ctx.fillStyle = 'rgba(255, 230, 160, 0.30)';
+          else ctx.fillStyle = 'rgba(80, 95, 110, 0.22)';
+          ctx.fillRect(rx, ry, cellSz, cellSz);
+          if (c.ix === curIx && c.iz === curIz) {
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.6;
+            ctx.strokeRect(rx + 0.5, ry + 0.5, cellSz - 1, cellSz - 1);
+          }
+        }
+        // Player dot + camera look arrow inside the 6x6 chunk map (world +X right, +Z down)
+        const lg = TERRAIN.landGroup.position;
+        const span = ci.n * ci.size;
+        const uP = clamp((p.pos.x - (lg.x - span * 0.5)) / span, 0, 1);
+        const vP = clamp((p.pos.z - (lg.z - span * 0.5)) / span, 0, 1);
+        const pmx = gx0 + uP * gridPx, pmy = gy0 + vP * gridPx;
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(pmx, pmy);
+        ctx.lineTo(pmx + p.dir.x * 11, pmy + p.dir.z * 11);
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(pmx, pmy, 2.4, 0, TAU); ctx.fill();
+
+        const culled = ci.frustum + ci.fog;
+        const culledPct = Math.round((culled / Math.max(1, ci.total)) * 100);
+        const legC = `▦ ЧАНКИ (${ci.size} ЕД): РИС ${ci.drawn}/${ci.total} · КАМЕРА -${ci.frustum} · ТУМАН -${ci.fog} · ОТСЕЧЕНО ${culledPct}% · ГОЛУБ: В КАДРЕ · ЖЁЛТ: ЗА КАМЕРОЙ`;
+        ctx.font = '600 10.5px "Bahnschrift", Consolas, monospace';
+        ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+        ctx.fillStyle = 'rgba(2, 10, 14, 0.78)';
+        const lwC = ctx.measureText(legC).width + 14;
+        ctx.fillRect(14, stripY, lwC, 18);
+        ctx.fillStyle = CYAN;
+        ctx.fillText(legC, 21, stripY + 15);
+        ctx.restore();
+      }
+    }
+
+    if (GAME.wheelOpen) {
+      this.drawWingmanWheel(ctx, cx, cy, G, G_DIM, G_GLOW, hr, hg, hb);
+    }
+
+    ctx.restore();
+  },
+
+  /* ---- Circular Mini-Radar ---- */
+  refreshRadarTerrain(p, sinH, cosH, range) {
+    const data = this.rMapImg.data;
+    const N = RADAR_RES, half = N * 0.5, scale = range / half;
+    const px = p.pos.x, pz = p.pos.z;
+    for (let j = 0; j < N; j++) {
+      const fy = (half - (j + 0.5)) * scale;
+      for (let i = 0; i < N; i++) {
+        const fx = ((i + 0.5) - half) * scale;
+        const idx = (j * N + i) * 4;
+        if (fx * fx + fy * fy > range * range * 1.05) { data[idx + 3] = 0; continue; }
+        const wx = px - cosH * fx + sinH * fy;
+        const wz = pz + sinH * fx + cosH * fy;
+        const lv = TERRAIN.land(wx, wz);
+        if (lv > 0) {
+          const sh = 0.85 + Math.min(1, lv * 2.5) * 0.75;
+          data[idx]     = Math.min(255, PAL.landFill.r * 255 * sh + PAL.hud.r * 28);
+          data[idx + 1] = Math.min(255, PAL.landFill.g * 255 * sh + PAL.hud.g * 28);
+          data[idx + 2] = Math.min(255, PAL.landFill.b * 255 * sh + PAL.hud.b * 28);
+          data[idx + 3] = 128;
+        } else if (lv > -0.025) {
+          data[idx] = Math.round(PAL.land.r * 255); data[idx + 1] = Math.round(PAL.land.g * 255); data[idx + 2] = Math.round(PAL.land.b * 255); data[idx + 3] = 165;
+        } else {
+          data[idx] = Math.round(PAL.grid.r * 95); data[idx + 1] = Math.round(PAL.grid.g * 95); data[idx + 2] = Math.round(PAL.grid.b * 95); data[idx + 3] = 110;
+        }
+      }
+    }
+    this.rMapCtx.putImageData(this.rMapImg, 0, 0);
+  },
+
+  drawRadar(p) {
+    const ctx = this.rCtx;
+    if (!ctx) return;
+    const S = this.rSize, R = S * 0.5 - 2, cx = S * 0.5, cy = S * 0.5;
+    const range = this.radarRange;
+    const heading = ROUTE.heading;
+    const sinH = Math.sin(heading), cosH = Math.cos(heading);
+
+    if (T - this.rMapT > 0.12 || this.rMapRange !== range) {
+      this.rMapT = T; this.rMapRange = range;
+      this.refreshRadarTerrain(p, sinH, cosH, range);
+    }
+
+    ctx.save();
+    ctx.setTransform(this.hPR, 0, 0, this.hPR, 0, 0);
+    ctx.clearRect(0, 0, S, S);
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.clip();
+    ctx.drawImage(this.rMap, cx - R, cy - R, R * 2, R * 2);
+
+    const hr = Math.round(PAL.hud.r * 255), hg = Math.round(PAL.hud.g * 255), hb = Math.round(PAL.hud.b * 255);
+    ctx.fillStyle = `rgba(${hr},${hg},${hb},0.09)`;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, -Math.PI * 0.5 - 32 * DEG, -Math.PI * 0.5 + 32 * DEG); ctx.closePath(); ctx.fill();
+
+    // Subtle rotating CRT radar sweep beam
+    const swA = (T * 1.65) % TAU - Math.PI * 0.5;
+    ctx.fillStyle = `rgba(${hr},${hg},${hb},0.10)`;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, swA - 0.35, swA); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = `rgba(${hr},${hg},${hb},0.48)`; ctx.lineWidth = 1.1;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(swA) * R, cy + Math.sin(swA) * R); ctx.stroke();
+
+    ctx.strokeStyle = `rgba(${hr},${hg},${hb},0.28)`; ctx.lineWidth = 1;
+    for (const frac of [0.33, 0.66]) { ctx.beginPath(); ctx.arc(cx, cy, R * frac, 0, TAU); ctx.stroke(); }
+    ctx.beginPath(); ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy); ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R); ctx.stroke();
+
+    const scale = R / range;
+    const toRadar = (wx, wz) => {
+      const dx = wx - p.pos.x, dz = wz - p.pos.z;
+      const right = -dx * cosH + dz * sinH, fwd = dx * sinH + dz * cosH;
+      return [cx + right * scale, cy - fwd * scale, right * right + fwd * fwd];
+    };
+
+    for (const a of ALLIES.list) {
+      if (!a.alive) continue;
+      const [rx, ry, d2] = toRadar(a.pos.x, a.pos.z);
+      if (d2 > range * range) continue;
+      ctx.fillStyle = CFG.colors.ally;
+      if (a.plane) {
+        const relH = Math.atan2(a.plane.dir.x, a.plane.dir.z) - heading;
+        ctx.save(); ctx.translate(rx, ry); ctx.rotate(-relH);
+        ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(3, 3); ctx.lineTo(-3, 3); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      } else ctx.fillRect(rx - 2, ry - 2, 4, 4);
+    }
+
+    for (let i = 1; i < SQUAD.planes.length; i++) {
+      const w = SQUAD.planes[i];
+      const [rx, ry, d2] = toRadar(w.pos.x, w.pos.z);
+      if (d2 > range * range) continue;
+      const relH = Math.atan2(w.dir.x, w.dir.z) - heading;
+      ctx.save(); ctx.translate(rx, ry); ctx.rotate(-relH);
+      ctx.fillStyle = CFG.colors.friend;
+      ctx.beginPath(); ctx.moveTo(0, -4.5); ctx.lineTo(3.2, 3.5); ctx.lineTo(0, 1.5); ctx.lineTo(-3.2, 3.5); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+
+    if (GAME.debugChunks && TERRAIN.landGroup) {
+      const lg = TERRAIN.landGroup.position;
+      const halfSpan = CHUNK_N * CHUNK_SIZE * 0.5;
+      ctx.save();
+      ctx.strokeStyle = CFG.colors.ally;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 1.0;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      for (let i = 0; i <= CHUNK_N; i++) {
+        const wx = lg.x - halfSpan + i * CHUNK_SIZE;
+        const wz = lg.z - halfSpan + i * CHUNK_SIZE;
+        const [ax, ay] = toRadar(wx, lg.z - halfSpan), [bx, by] = toRadar(wx, lg.z + halfSpan);
+        ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
+        const [cx1, cy1] = toRadar(lg.x - halfSpan, wz), [dx1, dy1] = toRadar(lg.x + halfSpan, wz);
+        ctx.moveTo(cx1, cy1); ctx.lineTo(dx1, dy1);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    const blink = (Math.floor(T * 6) % 2) === 0;
+    if (GAME.debugRanges && ENEMIES.getRanges) {
+      ctx.save();
+      for (const e of ENEMIES.list) {
+        if (!e.alive) continue;
+        const [erx, ery] = toRadar(e.pos.x, e.pos.z);
+        const dP = e.pos.distanceTo(p.pos);
+        for (const rg of ENEMIES.getRanges(e)) {
+          const radPx = rg.r * scale;
+          if (Math.hypot(erx - cx, ery - cy) - radPx > R + 4) continue;
+          const isShort = rg.kind === 'mg' || rg.kind === 'aa' || rg.kind === 'gun';
+          const inZ = dP <= rg.r;
+          ctx.strokeStyle = inZ ? (blink ? '#ffffff' : CFG.colors.warn) : (isShort ? CFG.colors.flare : CFG.colors.enemy);
+          ctx.globalAlpha = inZ ? 0.92 : (isShort ? 0.62 : 0.34);
+          ctx.lineWidth = inZ ? 1.5 : 1.0;
+          ctx.setLineDash(isShort ? [] : [3, 3]);
+          ctx.beginPath();
+          ctx.arc(erx, ery, radPx, 0, TAU);
+          ctx.stroke();
+        }
+      }
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+    for (const e of ENEMIES.list) {
+      if (!e.alive) continue;
+      let [rx, ry, d2] = toRadar(e.pos.x, e.pos.z);
+      const isTgt = e === GAME.target, isBoss = !!e.ty.boss;
+      if (d2 > range * range) {
+        if (!isTgt && !isBoss) continue;
+        const ang = Math.atan2(ry - cy, rx - cx);
+        rx = cx + Math.cos(ang) * (R - 5); ry = cy + Math.sin(ang) * (R - 5);
+      }
+      if (isBoss) {
+        ctx.strokeStyle = blink ? '#ffffff' : CFG.colors.enemy; ctx.fillStyle = CFG.colors.enemy; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(rx, ry - 6); ctx.lineTo(rx + 6, ry); ctx.lineTo(rx, ry + 6); ctx.lineTo(rx - 6, ry); ctx.closePath(); ctx.fill(); ctx.stroke();
+      } else if (e.plane) {
+        const relH = Math.atan2(e.plane.dir.x, e.plane.dir.z) - heading;
+        ctx.save(); ctx.translate(rx, ry); ctx.rotate(-relH);
+        ctx.fillStyle = e.ace ? CFG.colors.flare : CFG.colors.enemy;
+        if (e.ty.rival) {
+          ctx.beginPath(); ctx.moveTo(0, -5.5); ctx.lineTo(4.0, 3.8); ctx.lineTo(0, 1.4); ctx.lineTo(-4.0, 3.8); ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 0.9; ctx.stroke();
+        } else {
+          ctx.beginPath(); ctx.moveTo(0, -4.5); ctx.lineTo(3.2, 3.5); ctx.lineTo(-3.2, 3.5); ctx.closePath(); ctx.fill();
+        }
+        ctx.restore();
+      } else { ctx.fillStyle = CFG.colors.enemy; ctx.fillRect(rx - 2.4, ry - 2.4, 4.8, 4.8); }
+      if (isTgt) {
+        ctx.strokeStyle = GAME.locked ? '#ffffff' : CFG.colors.hud; ctx.lineWidth = 1.4;
+        const b = isBoss ? 8.5 : 6.5; ctx.strokeRect(rx - b, ry - b, b * 2, b * 2);
+      }
+    }
+
+    // Draw active procedural evasion corridor route on radar
+    if (GAME.corridor && GAME.corridor.active && GAME.corridor.gates.length) {
+      const gates = GAME.corridor.gates;
+      ctx.save();
+      ctx.strokeStyle = CFG.colors.ally;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      let started = false;
+      for (let i = GAME.corridor.idx; i < gates.length; i++) {
+        const [gx, gy] = toRadar(gates[i].pos.x, gates[i].pos.z);
+        if (!started) { ctx.moveTo(cx, cy); ctx.lineTo(gx, gy); started = true; }
+        else ctx.lineTo(gx, gy);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for (let i = GAME.corridor.idx; i < gates.length; i++) {
+        const [gx, gy, d2] = toRadar(gates[i].pos.x, gates[i].pos.z);
+        if (d2 > range * range * 1.15) continue;
+        const isNext = i === GAME.corridor.idx;
+        ctx.strokeStyle = isNext ? '#ffffff' : CFG.colors.ally;
+        ctx.lineWidth = isNext ? 1.8 : 1.2;
+        ctx.beginPath(); ctx.arc(gx, gy, isNext ? 4.2 : 2.6, 0, TAU); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Highlight active tail-hunters with pulsing alert ring on radar
+    for (const e of ENEMIES.list) {
+      if (!e.alive || !(e.tailGunT > 0)) continue;
+      const [rx, ry, d2] = toRadar(e.pos.x, e.pos.z);
+      if (d2 > range * range) continue;
+      ctx.strokeStyle = blink ? '#ffffff' : CFG.colors.warn;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(rx, ry, 7.5, 0, TAU); ctx.stroke();
+    }
+
+    for (const m of MISSILES.pool) {
+      if (!m.on) continue;
+      const [rx, ry, d2] = toRadar(m.p.x, m.p.z);
+      if (d2 > range * range) continue;
+      const isThreat = m.enemy && m.target === p && m.age < m.lock;
+      const vr = (-m.d.x * cosH + m.d.z * sinH), vf = (m.d.x * sinH + m.d.z * cosH);
+      ctx.strokeStyle = isThreat ? (blink ? '#ffffff' : CFG.colors.warn) : (m.enemy ? CFG.colors.enemy : CFG.colors.missile);
+      ctx.lineWidth = isThreat ? 2.0 : 1.2;
+      ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - vr * 7, ry + vf * 7); ctx.stroke();
+    }
+
+    const nx = cx + sinH * (R - 9), ny = cy - cosH * (R - 9);
+    ctx.font = 'bold 10px Consolas, monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = CFG.colors.hud; ctx.fillText('С', nx, ny);
+
+    ctx.fillStyle = '#eafff0';
+    ctx.beginPath(); ctx.moveTo(cx, cy - 6); ctx.lineTo(cx + 4.5, cy + 5); ctx.lineTo(cx, cy + 2.2); ctx.lineTo(cx - 4.5, cy + 5); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+};
