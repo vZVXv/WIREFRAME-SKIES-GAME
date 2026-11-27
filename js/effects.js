@@ -287,7 +287,7 @@ const MISSILES = {
         hist: new Float32Array(MSL_HIST * 3), hn: 0, hacc: 0,
         target: null, hit: false, onHit: null, enemy: false, c: PAL.missile, lock: 0, dying: 0,
         burnTime: 3.2, maxLife: 8.0, accel: 58, drag: 0.0022, grav: 7.5, turnBleed: 0.24,
-        dropT: 0, seekerCos: 0.12, proxR: 5.0, minSpeed: 18, loft: 0, lost: false, ignited: false
+        dropT: 0, seekerCos: 0.12, proxR: 5.0, minSpeed: 18, loft: 0, lost: false, ignited: false, wid: null, storeScale: 0
       });
     }
   },
@@ -319,6 +319,8 @@ const MISSILES = {
     m.lost      = false;
     m.ignited   = m.dropT <= 0.01;
     m._coverWing = o.coverWing || 0;
+    m.wid = o.wid || null;
+    m.storeScale = o.storeScale || 0;
     return m;
   },
   update(dt) {
@@ -445,34 +447,45 @@ const MISSILES = {
       if (m.on) {
         const burning = m.age >= m.dropT && m.age <= (m.dropT + m.burnTime);
         this.drawTrail(m, burning ? 1.0 : 0.42);
-        // Wireframe triangle billboarded around missile velocity axis m.d
-        _mv.subVectors(camP, m.p);
-        _ms.crossVectors(m.d, _mv);
-        if (_ms.lengthSq() < 1e-6) _ms.crossVectors(m.d, UP);
-        if (_ms.lengthSq() < 1e-6) _ms.set(1, 0, 0);
-        _ms.normalize();
         const sc = m.scale || 1;
-        const Lf = 1.2 * sc, Lb = 0.7 * sc, W = 0.62 * sc;
-        const tx = m.p.x + m.d.x * Lf, ty = m.p.y + m.d.y * Lf, tz = m.p.z + m.d.z * Lf;
-        const bx = m.p.x - m.d.x * Lb, by = m.p.y - m.d.y * Lb, bz = m.p.z - m.d.z * Lb;
-        const lx = bx + _ms.x * W, ly = by + _ms.y * W, lz = bz + _ms.z * W;
-        const rx = bx - _ms.x * W, ry = by - _ms.y * W, rz = bz - _ms.z * W;
-        LINES.add(tx, ty, tz, lx, ly, lz, m.c, 1, 0.9, 1.35);
-        LINES.add(tx, ty, tz, rx, ry, rz, m.c, 1, 0.9, 1.35);
-        LINES.add(lx, ly, lz, rx, ry, rz, m.c, 0.85, 0.85, 1.1);
+        // Orthonormal basis perpendicular to missile velocity axis m.d
+        _mr.crossVectors(m.d, UP);
+        if (_mr.lengthSq() < 1e-4) _mr.set(1, 0, 0); else _mr.normalize();
+        _mu.crossVectors(_mr, m.d).normalize();
+
+        let bx, by, bz;
+        const gKey = m.wid === 'aam4' ? 'aam4_single' : m.wid === 'rktl' ? 'rkt_single' : m.wid;
+        const gMsl = (gKey && typeof STORE_GLYPHS !== 'undefined') ? STORE_GLYPHS[gKey] : null;
+        if (gMsl) {
+          // Exact 3D wireframe missile/rocket model matching what left the pylon!
+          const mSc = (m.storeScale || (2.1 * sc));
+          drawGlyphProgress(gMsl, m.p, _mr, _mu, m.d, mSc, m.c, 1.0, 1.4, 1);
+          const tailOff = 0.44 * mSc;
+          bx = m.p.x - m.d.x * tailOff; by = m.p.y - m.d.y * tailOff; bz = m.p.z - m.d.z * tailOff;
+        } else {
+          // Wireframe triangle billboarded around missile velocity axis m.d (AI/enemy missiles)
+          _mv.subVectors(camP, m.p);
+          _ms.crossVectors(m.d, _mv);
+          if (_ms.lengthSq() < 1e-6) _ms.crossVectors(m.d, UP);
+          if (_ms.lengthSq() < 1e-6) _ms.set(1, 0, 0);
+          _ms.normalize();
+          const Lf = 1.2 * sc, Lb = 0.7 * sc, W = 0.62 * sc;
+          const tx = m.p.x + m.d.x * Lf, ty = m.p.y + m.d.y * Lf, tz = m.p.z + m.d.z * Lf;
+          bx = m.p.x - m.d.x * Lb; by = m.p.y - m.d.y * Lb; bz = m.p.z - m.d.z * Lb;
+          const lx = bx + _ms.x * W, ly = by + _ms.y * W, lz = bz + _ms.z * W;
+          const rx = bx - _ms.x * W, ry = by - _ms.y * W, rz = bz - _ms.z * W;
+          LINES.add(tx, ty, tz, lx, ly, lz, m.c, 1, 0.9, 1.35);
+          LINES.add(tx, ty, tz, rx, ry, rz, m.c, 1, 0.9, 1.35);
+          LINES.add(lx, ly, lz, rx, ry, rz, m.c, 0.85, 0.85, 1.1);
+        }
         // Aircraft-style 3D wireframe rocket engine exhaust (flickering 4-rib plume + shock diamond rings) while burning!
         if (burning) {
           const burnLeft = (m.dropT + m.burnTime) - m.age;
           const bFade = clamp(burnLeft / 0.28, 0.15, 1.0);
           const flick = 0.84 + Math.sin(T * 68 + m.p.x * 0.3) * 0.16;
           const exLen = (3.4 + (m.speed / Math.max(40, m.maxSpeed)) * 2.2) * sc * flick * bFade;
-          const r0 = 0.34 * sc * (0.75 + 0.25 * bFade);
+          const r0 = (gMsl ? 0.24 : 0.34) * sc * (0.75 + 0.25 * bFade);
           const exCol = m.enemy ? PAL.enemy : PAL.flare;
-
-          // Orthonormal basis perpendicular to missile velocity axis m.d
-          _mr.crossVectors(m.d, UP);
-          if (_mr.lengthSq() < 1e-4) _mr.set(1, 0, 0); else _mr.normalize();
-          _mu.crossVectors(_mr, m.d).normalize();
 
           const tipX = bx - m.d.x * exLen, tipY = by - m.d.y * exLen, tipZ = bz - m.d.z * exLen;
           // 4 longitudinal exhaust cone ribs
@@ -657,6 +670,252 @@ const FLARES = {
     for (const f of this.pool) {
       f.p.x -= dx; f.p.z -= dz;
       for (let i = 0; i < FLARE_HIST * 3; i += 3) { f.hist[i] -= dx; f.hist[i + 2] -= dz; }
+    }
+  }
+};
+
+/* ---- DEBRIS: 3–5 tumbling 3D wireframe wing/fuselage/hull fragments with short smoky tails on kill ---- */
+const DEBRIS_HIST = 8, DEBRIS_HDT = 0.045;
+const DEBRIS_SHAPES = {
+  // Swept wing section with sheared root & internal spar
+  wing: new Float32Array([
+    -1.05, 0.0,  0.48,  1.15, 0.0, -0.34,
+     1.15, 0.0, -0.34,  0.96, 0.0, -0.68,
+     0.96, 0.0, -0.68, -0.88, 0.0, -0.42,
+    -0.88, 0.0, -0.42, -1.05, 0.0,  0.48,
+    -0.45, 0.0,  0.18,  0.42, 0.0, -0.48,
+    -0.96, 0.12, 0.08, -0.88, -0.10, -0.42
+  ]),
+  // Broken hollow fuselage ring / shell section
+  fuselage: new Float32Array([
+    -0.48,  0.34,  0.88,  0.48,  0.34,  0.76,
+     0.48,  0.34,  0.76,  0.54, -0.32,  0.66,
+     0.54, -0.32,  0.66, -0.46, -0.32,  0.82,
+    -0.46, -0.32,  0.82, -0.48,  0.34,  0.88,
+    -0.48,  0.34,  0.88, -0.38,  0.24, -0.92,
+     0.48,  0.34,  0.76,  0.42,  0.22, -0.82,
+    -0.38,  0.24, -0.92,  0.42,  0.22, -0.82,
+     0.54, -0.32,  0.66,  0.36, -0.24, -0.78
+  ]),
+  // Snapped vertical tail stabilizer fin
+  tail: new Float32Array([
+     0.0, -0.48,  0.68,  0.0,  0.88, -0.26,
+     0.0,  0.88, -0.26,  0.0,  0.84, -0.72,
+     0.0,  0.84, -0.72,  0.0, -0.44, -0.58,
+     0.0, -0.44, -0.58,  0.0, -0.48,  0.68,
+     0.0,  0.12,  0.16,  0.0,  0.12, -0.62
+  ]),
+  // Jagged nose / canopy frame chunk
+  canopy: new Float32Array([
+     0.0,  0.0,   1.12, -0.44,  0.08, -0.58,
+     0.0,  0.0,   1.12,  0.44,  0.08, -0.58,
+     0.0,  0.0,   1.12,  0.0,   0.46, -0.36,
+    -0.44, 0.08, -0.58,  0.0,   0.46, -0.36,
+     0.44, 0.08, -0.58,  0.0,   0.46, -0.36,
+    -0.44, 0.08, -0.58,  0.44,  0.08, -0.58
+  ]),
+  // Twisted armor / hull plate (tanks, ships, SAMs)
+  plate: new Float32Array([
+    -0.86,  0.10,  0.56,  0.82, -0.06,  0.48,
+     0.82, -0.06,  0.48,  0.94,  0.08, -0.54,
+     0.94,  0.08, -0.54, -0.78, -0.08, -0.62,
+    -0.78, -0.08, -0.62, -0.86,  0.10,  0.56,
+    -0.86,  0.10,  0.56,  0.94,  0.08, -0.54
+  ]),
+  // Broken radar / mast / superstructure truss lattice
+  truss: new Float32Array([
+    -0.34, -0.92, -0.28, -0.18,  0.96, -0.16,
+     0.34, -0.92,  0.28,  0.18,  0.96,  0.16,
+    -0.34, -0.92, -0.28,  0.34, -0.92,  0.28,
+    -0.18,  0.96, -0.16,  0.18,  0.96,  0.16,
+    -0.30, -0.45, -0.24,  0.22,  0.32,  0.20,
+     0.30, -0.45,  0.24, -0.22,  0.32, -0.20
+  ])
+};
+const _dbC = new THREE.Color(), _dbSmk = new THREE.Color(), _dbSmkGray = new THREE.Color(0x8e9ba8);
+const _dbP = new V3(), _dbV = new V3();
+
+const DEBRIS = {
+  pool: [], N: 96, idx: 0,
+  build() {
+    this.pool = [];
+    for (let i = 0; i < this.N; i++) {
+      this.pool.push({
+        on: false, dying: 0, p: new V3(), v: new V3(),
+        ax: new V3(0, 1, 0), rx: new V3(1, 0, 0), ry: new V3(0, 1, 0), rz: new V3(0, 0, 1),
+        angV: 6, size: 1, age: 0, life: 3, drag: 0.35, grav: 15, bounces: 0,
+        shape: DEBRIS_SHAPES.wing, c: new THREE.Color(),
+        hist: new Float32Array(DEBRIS_HIST * 3), hn: 0, hacc: 0, seed: 0
+      });
+    }
+  },
+  clear() {
+    for (const d of this.pool) { d.on = false; d.dying = 0; }
+  },
+  spawn(pos, vel, color, opts) {
+    if (!this.pool.length) return;
+    const o = opts || {};
+    const kind = o.kind || 'air';
+    const isAir = kind === 'air';
+    const count = clamp(o.count != null ? o.count : randi(3, 5), 3, 6);
+    const baseSize = o.scale != null ? o.scale : 1.15;
+    const shapes = isAir
+      ? [DEBRIS_SHAPES.wing, DEBRIS_SHAPES.fuselage, DEBRIS_SHAPES.wing, DEBRIS_SHAPES.tail, DEBRIS_SHAPES.canopy]
+      : kind === 'sea'
+        ? [DEBRIS_SHAPES.plate, DEBRIS_SHAPES.truss, DEBRIS_SHAPES.fuselage, DEBRIS_SHAPES.plate, DEBRIS_SHAPES.wing]
+        : [DEBRIS_SHAPES.plate, DEBRIS_SHAPES.truss, DEBRIS_SHAPES.plate, DEBRIS_SHAPES.fuselage, DEBRIS_SHAPES.truss];
+    const azBase = rand(0, TAU);
+
+    for (let k = 0; k < count; k++) {
+      const d = this.pool[this.idx];
+      this.idx = (this.idx + 1) % this.N;
+      d.on = true; d.dying = 0; d.age = 0;
+      d.life = isAir ? rand(2.5, 4.2) : rand(1.9, 3.3);
+      d.shape = shapes[k % shapes.length];
+      d.size = baseSize * rand(0.76, 1.32);
+      d.c.copy(color || PAL.enemy);
+      d.drag = isAir ? rand(0.24, 0.45) : rand(0.18, 0.34);
+      d.grav = isAir ? rand(12.5, 16.5) : rand(17.5, 22.0);
+      d.bounces = 0;
+      d.seed = rand(0, 100);
+
+      // Evenly spread blast directions around full 360° with natural jitter
+      const az = azBase + (k / count) * TAU + rand(-0.42, 0.42);
+      const outSpd = (isAir ? rand(14, 30) : rand(11, 24)) * clamp(0.75 + baseSize * 0.25, 0.8, 1.65);
+      const vyBlast = isAir ? rand(-7, 16) : rand(13, 27);
+      d.p.copy(pos).add(_dbP.set(Math.cos(az) * rand(0.6, 1.8), isAir ? rand(-0.8, 1.0) : rand(0.4, 1.6), Math.sin(az) * rand(0.6, 1.8)));
+      d.v.set(Math.cos(az) * outSpd, vyBlast, Math.sin(az) * outSpd);
+      if (vel) d.v.addScaledVector(vel, isAir ? rand(0.45, 0.68) : 0.35);
+
+      // Random initial 3D orientation basis & tumble spin axis
+      d.ax.set(rand(-1, 1), rand(-1, 1), rand(-1, 1));
+      if (d.ax.lengthSq() < 1e-4) d.ax.set(0, 1, 0); else d.ax.normalize();
+      d.angV = (Math.random() < 0.5 ? -1 : 1) * rand(4.6, 11.2);
+
+      d.rx.set(rand(-1, 1), rand(-1, 1), rand(-1, 1));
+      if (d.rx.lengthSq() < 1e-4) d.rx.set(1, 0, 0); else d.rx.normalize();
+      d.ry.crossVectors(d.ax, d.rx);
+      if (d.ry.lengthSq() < 1e-4) d.ry.set(0, 1, 0); else d.ry.normalize();
+      d.rz.crossVectors(d.rx, d.ry).normalize();
+
+      d.hn = 1; d.hacc = 0;
+      d.hist[0] = d.p.x; d.hist[1] = d.p.y; d.hist[2] = d.p.z;
+    }
+  },
+  update(dt) {
+    for (const d of this.pool) {
+      if (!d.on) {
+        if (d.dying > 0) d.dying = Math.max(0, d.dying - dt);
+        continue;
+      }
+      d.age += dt;
+      if (d.age >= d.life) { d.on = false; d.dying = 0.42; continue; }
+
+      const damp = Math.max(0, 1 - d.drag * dt);
+      d.v.multiplyScalar(damp);
+      d.v.y -= d.grav * dt;
+      // Subtle aerodynamic flutter for flat tumbling wreckage
+      const w = d.age * 7.5 + d.seed;
+      d.v.x += Math.sin(w) * 2.2 * dt;
+      d.v.z += Math.cos(w * 1.13) * 2.2 * dt;
+      d.p.addScaledVector(d.v, dt);
+
+      // Rotate fragment's 3D orthonormal basis around spin axis
+      const stepA = d.angV * dt;
+      d.rx.applyAxisAngle(d.ax, stepA);
+      d.ry.applyAxisAngle(d.ax, stepA);
+      d.rz.crossVectors(d.rx, d.ry).normalize();
+
+      // Terrain / ocean impact check
+      if (d.p.y < HMAX + 4) {
+        const gy = TERRAIN.height(d.p.x, d.p.z);
+        if (d.p.y <= gy + 0.25) {
+          d.p.y = gy + 0.25;
+          const isSea = TERRAIN.isSea(d.p.x, d.p.z);
+          if (isSea || d.bounces >= 1 || Math.abs(d.v.y) < 5) {
+            d.on = false; d.dying = 0.45;
+            GLOW.spawn(d.p, { c: isSea ? PAL.white : PAL.flare, s: isSea ? 1.8 : 1.5, life: 0.35, v: _dbV.set(rand(-2, 2), rand(3, 7), rand(-2, 2)) });
+            continue;
+          }
+          d.bounces++;
+          d.v.y = Math.abs(d.v.y) * 0.36;
+          d.v.x *= 0.55; d.v.z *= 0.55;
+          d.angV *= 0.72;
+          GLOW.spawn(d.p, { c: PAL.flare, s: 1.4, life: 0.28, v: _dbV.set(rand(-3, 3), rand(2, 6), rand(-3, 3)) });
+        }
+      }
+
+      d.hacc += dt;
+      if (d.hacc >= DEBRIS_HDT) {
+        d.hacc %= DEBRIS_HDT;
+        d.hist.copyWithin(3, 0, (DEBRIS_HIST - 1) * 3);
+        d.hn = Math.min(DEBRIS_HIST, d.hn + 1);
+      }
+      d.hist[0] = d.p.x; d.hist[1] = d.p.y; d.hist[2] = d.p.z;
+    }
+  },
+  drawTail(d, aScale) {
+    const h = d.hist;
+    const R = CAM.right, U = CAM.upv;
+    for (let i = 0; i < d.hn - 1; i++) {
+      const k = i * 3;
+      const frac = i / DEBRIS_HIST;
+      const f0 = aScale * 0.62 * (1 - frac), f1 = aScale * 0.62 * (1 - (i + 1) / DEBRIS_HIST);
+      if (f0 < 0.025) break;
+      const ax = h[k], ay = h[k + 1], az = h[k + 2];
+      const bx = h[k + 3], by = h[k + 4], bz = h[k + 5];
+      _dbSmk.copy(PAL.flare).lerp(_dbSmkGray, clamp(frac * 2.1 + 0.18, 0, 1));
+      const dash = i < 2 ? 0.88 : 0.68;
+      LINES.add(ax, ay, az, ax + (bx - ax) * dash, ay + (by - ay) * dash, az + (bz - az) * dash, _dbSmk, f0, f1, 1.15 - frac * 0.3);
+      // Short wispy smoke puff ticks along the tail
+      if (i > 0 && (i & 1) === 1) {
+        const w = (0.38 + frac * 0.55) * d.size;
+        const wa = f0 * 0.45;
+        LINES.add(ax - R.x * w, ay - R.y * w, az - R.z * w, ax + R.x * w, ay + R.y * w, az + R.z * w, _dbSmkGray, wa, wa, 0.9);
+      }
+    }
+  },
+  draw() {
+    const camP = camera.position;
+    for (const d of this.pool) {
+      if (!d.on && d.dying <= 0) continue;
+      if (d.p.distanceToSquared(camP) > 1550 * 1550) continue;
+      if (!d.on) {
+        this.drawTail(d, d.dying / 0.45);
+        continue;
+      }
+      const u = d.age / d.life;
+      const fade = 1 - smoothstep(0.68, 1.0, u);
+      if (fade < 0.02) continue;
+
+      this.drawTail(d, fade);
+
+      // Flash hot white/amber right after explosion, then cool to unit's wireframe color
+      _dbC.copy(d.c);
+      if (u < 0.26) _dbC.lerp(PAL.flare, (1 - u / 0.26) * 0.75);
+
+      const g = d.shape, sc = d.size;
+      const rx = d.rx.x * sc, ry = d.rx.y * sc, rz = d.rx.z * sc;
+      const ux = d.ry.x * sc, uy = d.ry.y * sc, uz = d.ry.z * sc;
+      const fx = d.rz.x * sc, fy = d.rz.y * sc, fz = d.rz.z * sc;
+      const px = d.p.x, py = d.p.y, pz = d.p.z;
+      for (let i = 0; i < g.length; i += 6) {
+        const x0 = g[i], y0 = g[i + 1], z0 = g[i + 2], x1 = g[i + 3], y1 = g[i + 4], z1 = g[i + 5];
+        LINES.add(
+          px + rx * x0 + ux * y0 + fx * z0, py + ry * x0 + uy * y0 + fy * z0, pz + rz * x0 + uz * y0 + fz * z0,
+          px + rx * x1 + ux * y1 + fx * z1, py + ry * x1 + uy * y1 + fy * z1, pz + rz * x1 + uz * y1 + fz * z1,
+          _dbC, fade * 0.96, fade * 0.96, 1.45
+        );
+      }
+      if (u < 0.52) {
+        GLOW.dot(d.p, (0.75 + d.size * 0.28) * (1 - u * 1.4), u < 0.18 ? PAL.white : PAL.flare, (1 - u / 0.52) * 0.72);
+      }
+    }
+  },
+  shift(dx, dz) {
+    for (const d of this.pool) {
+      d.p.x -= dx; d.p.z -= dz;
+      for (let i = 0; i < DEBRIS_HIST * 3; i += 3) { d.hist[i] -= dx; d.hist[i + 2] -= dz; }
     }
   }
 };

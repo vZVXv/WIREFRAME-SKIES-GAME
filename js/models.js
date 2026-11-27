@@ -846,3 +846,251 @@ function drawGlyph(g, pos, fwd, up, scale, c, a, w) {
 /* a ground / sea marker lying flat at height y, turned to heading h */
 const _hf = new V3(), _hp = new V3();
 function drawMarker(g, x, y, z, h, scale, c, a, w) { _hf.set(Math.sin(h), 0, Math.cos(h)); drawGlyph(g, _hp.set(x, y + 0.15, z), _hf, UP, scale, c, a, w); }
+/* a sinking sea vessel tilted by list (roll) and trim (pitch), clipped cleanly at the water plane waterY */
+const _skR = new V3(), _skF = new V3(), _skU = new V3(), _skG = new V3();
+function drawSinkingMarker(g, x, y, z, h, roll, pitch, scale, c, a, w, waterY) {
+  const wy = waterY == null ? 0.06 : waterY;
+  const sh = Math.sin(h), ch = Math.cos(h);
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const cr = Math.cos(roll), sr = Math.sin(roll);
+  const fx = sh * cp, fy = sp, fz = ch * cp;
+  const u1x = -sh * sp, u1y = cp, u1z = -ch * sp;
+  _skR.set(ch * cr - u1x * sr, -u1y * sr, -sh * cr - u1z * sr).multiplyScalar(scale);
+  _skU.set(u1x * cr + ch * sr, u1y * cr, u1z * cr - sh * sr).multiplyScalar(scale);
+  _skF.set(fx, fy, fz).multiplyScalar(scale);
+  const R = _skR, F = _skF, U = _skU, px = x, py = y + 0.15, pz = z;
+  let glints = 0;
+  for (let i = 0; i < g.length; i += 6) {
+    const x0 = g[i], y0 = g[i + 1], z0 = g[i + 2], x1 = g[i + 3], y1 = g[i + 4], z1 = g[i + 5];
+    let ax = px + R.x * x0 + U.x * y0 + F.x * z0;
+    let ay = py + R.y * x0 + U.y * y0 + F.y * z0;
+    let az = pz + R.z * x0 + U.z * y0 + F.z * z0;
+    let bx = px + R.x * x1 + U.x * y1 + F.x * z1;
+    let by = py + R.y * x1 + U.y * y1 + F.y * z1;
+    let bz = pz + R.z * x1 + U.z * y1 + F.z * z1;
+    if (ay <= wy && by <= wy) continue;
+    let crossed = false, gx = 0, gz = 0;
+    if (ay < wy) {
+      const t = (wy - ay) / (by - ay);
+      ax += (bx - ax) * t; ay = wy; az += (bz - az) * t;
+      crossed = true; gx = ax; gz = az;
+    } else if (by < wy) {
+      const t = (wy - by) / (ay - by);
+      bx += (ax - bx) * t; by = wy; bz += (az - bz) * t;
+      crossed = true; gx = bx; gz = bz;
+    }
+    LINES.add(ax, ay, az, bx, by, bz, c, a, a, w);
+    if (crossed && glints < 10 && (i % 12 === 0)) {
+      glints++;
+      GLOW.dot(_skG.set(gx, wy + 0.12, gz), 0.72, PAL.white, a * 0.62);
+    }
+  }
+}
+
+/* ---- 3D Wireframe Hardpoint Ordnance Models (12 Hangar weapons, local +Z nose, +Y pylon, ±X side) ----
+   Exact same 3D geometry is used on the pylon AND in flight when dropped/launched!
+   Reusable pods (TLS, RKTL) and multi-store racks (MK-82, 4AAM) keep their hardware mounted on the pylon. */
+const _storeMsl = (s, cx, cy, cz, len, rad, finW, canardW) => {
+  const zN = cz + len * 0.56, zS = cz + len * 0.34, zT = cz - len * 0.44;
+  s.line([cx, cy, zN], [cx - rad, cy, zS]).line([cx, cy, zN], [cx + rad, cy, zS])
+   .line([cx, cy, zN], [cx, cy + rad, zS]).line([cx, cy, zN], [cx, cy - rad, zS])
+   .line([cx - rad, cy, zS], [cx - rad, cy, zT]).line([cx + rad, cy, zS], [cx + rad, cy, zT])
+   .line([cx, cy + rad, zS], [cx, cy + rad, zT]).line([cx, cy - rad, zS], [cx, cy - rad, zT]);
+  if (canardW > 0) {
+    const zC = cz + len * 0.24;
+    s.line([cx - canardW, cy, zC - len * 0.08], [cx + canardW, cy, zC - len * 0.08])
+     .line([cx, cy - canardW, zC - len * 0.08], [cx, cy + canardW, zC - len * 0.08]);
+  }
+  const zF0 = zT + len * 0.16;
+  s.line([cx - rad, cy, zF0], [cx - finW, cy, zT]).line([cx - finW, cy, zT], [cx - rad, cy, zT])
+   .line([cx + rad, cy, zF0], [cx + finW, cy, zT]).line([cx + finW, cy, zT], [cx + rad, cy, zT])
+   .line([cx, cy + rad, zF0], [cx, cy + finW, zT]).line([cx, cy - rad, zF0], [cx, cy - finW, zT]);
+};
+const _storeBomb = (s, cx, cy, cz, len, rad, finW, boxTail) => {
+  const zN = cz + len * 0.52, zF = cz + len * 0.22, zR = cz - len * 0.20, zT = cz - len * 0.48;
+  s.line([cx, cy, zN], [cx - rad, cy, zF]).line([cx, cy, zN], [cx + rad, cy, zF])
+   .line([cx, cy, zN], [cx, cy + rad, zF]).line([cx, cy, zN], [cx, cy - rad, zF])
+   .line([cx - rad, cy, zF], [cx - rad, cy, zR]).line([cx + rad, cy, zF], [cx + rad, cy, zR])
+   .line([cx, cy + rad, zF], [cx, cy + rad, zR]).line([cx, cy - rad, zF], [cx, cy - rad, zR])
+   .line([cx - rad, cy, zR], [cx - rad * 0.45, cy, zT]).line([cx + rad, cy, zR], [cx + rad * 0.45, cy, zT])
+   .line([cx, cy + rad, zR], [cx, cy + rad * 0.45, zT]).line([cx, cy - rad, zR], [cx, cy - rad * 0.45, zT])
+   .ring(cx, cy, zF, rad, 6, 'z');
+  if (boxTail) {
+    s.poly([
+      [cx - finW, cy - finW, zT], [cx + finW, cy - finW, zT],
+      [cx + finW, cy + finW, zT], [cx - finW, cy + finW, zT]
+    ], true);
+    s.line([cx - rad * 0.7, cy, zR], [cx - finW, cy, zT]).line([cx + rad * 0.7, cy, zR], [cx + finW, cy, zT]);
+  } else {
+    s.line([cx - rad * 0.65, cy, zR], [cx - finW, cy, zT]).line([cx - finW, cy, zT], [cx + finW, cy, zT])
+     .line([cx + rad * 0.65, cy, zR], [cx + finW, cy, zT])
+     .line([cx, cy - finW, zT], [cx, cy + finW, zT]);
+  }
+};
+const _storeMk82One = (s, bx, by) => {
+  s.line([bx, by, 0.38], [bx - 0.055, by, 0.16]).line([bx, by, 0.38], [bx + 0.055, by, 0.16])
+   .line([bx, by, 0.38], [bx, by + 0.055, 0.16]).line([bx, by, 0.38], [bx, by - 0.055, 0.16])
+   .line([bx - 0.055, by, 0.16], [bx - 0.055, by, -0.16]).line([bx + 0.055, by, 0.16], [bx + 0.055, by, -0.16])
+   .line([bx, by + 0.055, 0.16], [bx, by + 0.055, -0.16]).line([bx, by - 0.055, 0.16], [bx, by - 0.055, -0.16])
+   .line([bx - 0.055, by, -0.16], [bx - 0.095, by, -0.34]).line([bx + 0.055, by, -0.16], [bx + 0.095, by, -0.34])
+   .line([bx - 0.095, by, -0.34], [bx + 0.095, by, -0.34]).line([bx, by - 0.085, -0.34], [bx, by + 0.085, -0.34]);
+};
+const _storeAam4One = (s, mx, my) => {
+  s.line([mx, my, 0.42], [mx - 0.032, my, 0.26]).line([mx, my, 0.42], [mx + 0.032, my, 0.26])
+   .line([mx, my, 0.42], [mx, my + 0.032, 0.26]).line([mx, my, 0.42], [mx, my - 0.032, 0.26])
+   .line([mx - 0.032, my, 0.26], [mx - 0.032, my, -0.36]).line([mx + 0.032, my, 0.26], [mx + 0.032, my, -0.36])
+   .line([mx - 0.075, my, -0.36], [mx + 0.075, my, -0.36])
+   .line([mx, my - 0.070, -0.36], [mx, my + 0.070, -0.36]);
+};
+
+const STORE_GLYPHS = {
+  // AIM-9X: slender short-range IR missile with small forward canards & rear rollerons
+  aim9x: glyph(s => _storeMsl(s, 0, 0, 0, 0.88, 0.042, 0.125, 0.085)),
+  // AIM-120: longer BVR radar missile with mid-body wings & rear control fins
+  aim120: glyph(s => {
+    _storeMsl(s, 0, 0, 0, 1.04, 0.048, 0.13, 0);
+    s.line([-0.05, 0, 0.10], [-0.15, 0, -0.06]).line([-0.15, 0, -0.06], [-0.05, 0, -0.08])
+     .line([ 0.05, 0, 0.10], [ 0.15, 0, -0.06]).line([ 0.15, 0, -0.06], [ 0.05, 0, -0.08]);
+  }),
+  // QAAM: compact agile TVC missile with wide aerodynamic strakes & tail nozzle ring
+  qaam: glyph(s => {
+    _storeMsl(s, 0, 0, 0, 0.86, 0.055, 0.155, 0.10);
+    s.line([-0.055, 0, 0.24], [-0.11, 0, -0.26]).line([0.055, 0, 0.24], [0.11, 0, -0.26])
+     .ring(0, 0, -0.38, 0.075, 6, 'z');
+  }),
+  // 4AAM: static quad rack + 4 expendable missiles (+ exact single in-flight missile)
+  aam4_rack: glyph(s => {
+    s.line([-0.13, 0.08, 0.18], [0.13, 0.08, 0.18]).line([-0.13, 0.08, -0.18], [0.13, 0.08, -0.18])
+     .line([0, 0.10, 0.20], [0, -0.10, 0.20]).line([0, 0.10, -0.20], [0, -0.10, -0.20]);
+  }),
+  aam4: glyph(s => {
+    for (const [mx, my] of [[-0.12, 0.04], [0.12, 0.04], [-0.09, -0.11], [0.09, -0.11]]) _storeAam4One(s, mx, my);
+  }),
+  aam4_single: glyph(s => _storeAam4One(s, 0, 0)),
+  // AGM-65: thick air-to-ground Maverick missile with blunt seeker dome & long delta wings
+  agm65: glyph(s => {
+    _storeMsl(s, 0, 0, 0, 0.92, 0.078, 0.18, 0);
+    s.ring(0, 0, 0.34, 0.072, 6, 'z')
+     .line([-0.078, 0, 0.22], [-0.18, 0, -0.28]).line([0.078, 0, 0.22], [0.18, 0, -0.28]);
+  }),
+  // LAGM: large faceted stealth cruise missile with swept stub wings
+  lagm: glyph(s => {
+    prism3d(s, -0.09, 0.09, -0.07, 0.07, -0.44, 0.32, -0.07, 0.07, -0.44, 0.28);
+    s.line([-0.09, -0.07, 0.32], [0, -0.02, 0.56]).line([0.09, -0.07, 0.32], [0, -0.02, 0.56])
+     .line([-0.07, 0.07, 0.28], [0, -0.02, 0.56]).line([0.07, 0.07, 0.28], [0, -0.02, 0.56])
+     .line([-0.09, 0, 0.14], [-0.30, -0.02, -0.14]).line([-0.30, -0.02, -0.14], [-0.09, 0, -0.16])
+     .line([ 0.09, 0, 0.14], [ 0.30, -0.02, -0.14]).line([ 0.30, -0.02, -0.14], [ 0.09, 0, -0.16])
+     .line([0, 0.07, -0.28], [0, 0.20, -0.44]).line([0, 0.20, -0.44], [0, 0.07, -0.44]);
+  }),
+  // MK-82: static twin ejector rack + 2 expendable 227 kg bombs (+ exact single falling MK-82 bomb)
+  mk82_rack: glyph(s => {
+    s.line([-0.14, 0.08, 0.14], [0.14, 0.08, 0.14]).line([-0.14, 0.08, -0.14], [0.14, 0.08, -0.14])
+     .line([-0.14, 0.08, 0], [-0.14, 0.02, 0]).line([0.14, 0.08, 0], [0.14, 0.02, 0]);
+  }),
+  mk82: glyph(s => {
+    _storeMk82One(s, -0.14, -0.04);
+    _storeMk82One(s,  0.14, -0.04);
+  }),
+  mk82_single: glyph(s => _storeMk82One(s, 0, 0)),
+  // FAB-500: heavy cylindrical 500 kg bomb with nose blast ring & box tail stabilizer
+  fab500: glyph(s => {
+    _storeBomb(s, 0, -0.02, 0, 0.88, 0.115, 0.135, true);
+    s.ring(0, -0.02, 0.42, 0.06, 6, 'z');
+  }),
+  // CBU-87: cluster bomb dispenser canister with submunition band rings & rear tail fins + submunition bomblet
+  cbu87: glyph(s => {
+    _storeBomb(s, 0, -0.02, 0, 0.90, 0.10, 0.15, false);
+    s.ring(0, -0.02, 0.02, 0.102, 6, 'z').ring(0, -0.02, -0.16, 0.102, 6, 'z');
+  }),
+  cbu_sub: glyph(s => {
+    _storeBomb(s, 0, 0, 0, 0.44, 0.075, 0.11, false);
+  }),
+  // FAEB: massive bulbous fuel-air thermobaric bomb with nose stand-off probe & wide tail ring
+  faeb: glyph(s => {
+    _storeBomb(s, 0, -0.03, 0, 0.96, 0.145, 0.175, true);
+    s.line([0, -0.03, 0.47], [0, -0.03, 0.62]).ring(0, -0.03, -0.04, 0.148, 8, 'z');
+  }),
+  // RKTL: reusable multi-tube pod housing (stays mounted) + inner rocket warheads (vanish & reload) + single fired rocket
+  rktl_pod: glyph(s => {
+    s.ring(0, -0.02, 0.30, 0.125, 8, 'z').ring(0, -0.02, -0.32, 0.125, 8, 'z').ring(0, -0.02, 0.0, 0.125, 8, 'z');
+    for (let k = 0; k < 4; k++) {
+      const a = k * Math.PI * 0.5 + 0.785, cx = Math.cos(a) * 0.125, cy = -0.02 + Math.sin(a) * 0.125;
+      s.line([cx, cy, 0.30], [cx, cy, -0.32]);
+    }
+  }),
+  rktl: glyph(s => {
+    for (let k = 0; k < 4; k++) {
+      const a = k * Math.PI * 0.5 + 0.785;
+      const rx = Math.cos(a) * 0.056, ry = -0.02 + Math.sin(a) * 0.056;
+      s.line([rx, ry, 0.28], [rx * 0.65, ry, 0.45]);
+    }
+    s.line([0, -0.02, 0.28], [0, -0.02, 0.47]);
+  }),
+  rkt_single: glyph(s => _storeMsl(s, 0, 0, 0, 0.68, 0.042, 0.095, 0)),
+  // TLS: permanently mounted faceted tactical laser emitter pod (NEVER expended, never redraws!)
+  tls: glyph(s => {
+    prism3d(s, -0.085, 0.085, -0.09, 0.05, -0.40, 0.30, -0.065, 0.065, -0.36, 0.28);
+    s.ring(0, -0.02, 0.34, 0.072, 8, 'z').ring(0, -0.02, 0.34, 0.032, 6, 'z')
+     .line([-0.085, -0.02, 0.30], [-0.072, -0.02, 0.34]).line([0.085, -0.02, 0.30], [0.072, -0.02, 0.34])
+     .line([0, -0.09, -0.10], [0, -0.16, -0.34]).line([0, -0.16, -0.34], [0, -0.09, -0.38]);
+  })
+};
+
+/* Shared canonical color for each weapon ID — identical on the pylon and in flight! */
+const _stCol = new THREE.Color();
+function storeColor(wid, out) {
+  out = out || _stCol;
+  if (wid === 'tls') return out.copy(PAL.ally);
+  if (wid === 'faeb') return out.copy(PAL.flare).lerp(PAL.warn, 0.38);
+  if (wid === 'mk82' || wid === 'fab500' || wid === 'cbu87' || wid === 'cbu_sub' || wid === 'rktl') return out.copy(PAL.flare);
+  if (wid === 'agm65' || wid === 'lagm') return out.copy(PAL.flare).lerp(PAL.missile, 0.38);
+  return out.copy(PAL.missile);
+}
+
+/* Draw a glyph progressively (frac 0..1) using explicit orthonormal right/up/fwd vectors (so +X = aircraft right).
+   Writes the moving wireframe "pen tip" into tipOut when 0 < frac < 1 for the reload blueprint spark. */
+function drawGlyphProgress(g, pos, right, up, fwd, scale, c, a, w, frac, tipOut) {
+  if (!g || frac <= 0.001 || a <= 0.01) return false;
+  const total = (g.length / 6) | 0;
+  if (total <= 0) return false;
+  const rx = right.x * scale, ry = right.y * scale, rz = right.z * scale;
+  const ux = up.x * scale,    uy = up.y * scale,    uz = up.z * scale;
+  const fx = fwd.x * scale,   fy = fwd.y * scale,   fz = fwd.z * scale;
+  const px = pos.x, py = pos.y, pz = pos.z;
+
+  if (frac >= 0.999) {
+    for (let i = 0; i < g.length; i += 6) {
+      const x0 = g[i], y0 = g[i + 1], z0 = g[i + 2], x1 = g[i + 3], y1 = g[i + 4], z1 = g[i + 5];
+      LINES.add(
+        px + rx * x0 + ux * y0 + fx * z0, py + ry * x0 + uy * y0 + fy * z0, pz + rz * x0 + uz * y0 + fz * z0,
+        px + rx * x1 + ux * y1 + fx * z1, py + ry * x1 + uy * y1 + fy * z1, pz + rz * x1 + uz * y1 + fz * z1,
+        c, a, a, w
+      );
+    }
+    return false;
+  }
+
+  const exact = clamp(frac, 0, 1) * total;
+  const full = Math.floor(exact);
+  const part = exact - full;
+  for (let s = 0; s < full; s++) {
+    const i = s * 6;
+    const x0 = g[i], y0 = g[i + 1], z0 = g[i + 2], x1 = g[i + 3], y1 = g[i + 4], z1 = g[i + 5];
+    LINES.add(
+      px + rx * x0 + ux * y0 + fx * z0, py + ry * x0 + uy * y0 + fy * z0, pz + rz * x0 + uz * y0 + fz * z0,
+      px + rx * x1 + ux * y1 + fx * z1, py + ry * x1 + uy * y1 + fy * z1, pz + rz * x1 + uz * y1 + fz * z1,
+      c, a, a, w
+    );
+  }
+  if (full < total && part > 0.01) {
+    const i = full * 6;
+    const x0 = g[i], y0 = g[i + 1], z0 = g[i + 2], x1 = g[i + 3], y1 = g[i + 4], z1 = g[i + 5];
+    const ax = px + rx * x0 + ux * y0 + fx * z0, ay = py + ry * x0 + uy * y0 + fy * z0, az = pz + rz * x0 + uz * y0 + fz * z0;
+    const bx = px + rx * x1 + ux * y1 + fx * z1, by = py + ry * x1 + uy * y1 + fy * z1, bz = pz + rz * x1 + uz * y1 + fz * z1;
+    const tx = ax + (bx - ax) * part, ty = ay + (by - ay) * part, tz = az + (bz - az) * part;
+    LINES.add(ax, ay, az, tx, ty, tz, PAL.white, a * 0.95, 1.0, w * 1.15);
+    if (tipOut) tipOut.set(tx, ty, tz);
+    return true;
+  }
+  return false;
+}

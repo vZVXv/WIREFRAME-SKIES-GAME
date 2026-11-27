@@ -6,16 +6,24 @@ const _gmP = new V3(), _gmD = new V3(), _gmR = new V3(), _gmT = new V3(), _gmUp 
 const CLOUD_BOX = 2600, CLOUD_HALF = CLOUD_BOX * 0.5, CLOUD_BASE_N = 26, CLOUD_EXTRA_N = 32, CLOUD_N = CLOUD_BASE_N + CLOUD_EXTRA_N;
 const WIND_N = 40, RAIN_N = 115, BOLT_N = 4, RAIN_CEIL = 225;
 const WAKE_N = 150, SHIP_WAKE_N = 480, SPRAY_N = 90, WAKE_ALT = 13, BOOM_N = 6;
+const SHIP_SMOKE_N = 150, SHIP_FOAM_N = 68;
+const SKY_R = 5220, SKY_BODY_R = 5140, SKY_BODY_EL = 13.5 * DEG;
 const _atBg = new THREE.Color(), _atCol = new THREE.Color(), _atDark = new THREE.Color(0x5a626c), _atWake = new THREE.Color(), _atVapor = new THREE.Color();
+const _atSmoke = new THREE.Color(), _atSkyGrid = new THREE.Color(), _atSkyTint = new THREE.Color(), _atSkyBody = new THREE.Color();
 
 const ATMOS = {
   clouds: [], wind: [], rain: [], bolts: [],
   wakes: [], wakeIdx: 0, shipWakes: [], shipWakeIdx: 0, sprays: [], sprayIdx: 0,
   booms: [], boomIdx: 0,
+  shipSmokes: [], shipSmokeIdx: 0, shipFoams: [], shipFoamIdx: 0,
   colCloud: new THREE.Color(0xd4dae0),
   colWind: new THREE.Color(0xdde6ee),
   colRain: new THREE.Color(0xa9bacb),
   colBolt: new THREE.Color(0xe6f2ff),
+  colSmoke: new THREE.Color(0x98a6b6),
+  skyGroup: null, skyGridMat: null, skyStarMat: null, skyCrossMat: null,
+  skyMoonMesh: null, skyMoonMat: null, skySunMesh: null, skySunMat: null,
+  skyAz: 0, celestialMode: 'auto',
   wx: 0.25, wxTarget: 0.25, wxState: 'ЯСНО', wxOverride: null,
   flash: 0, boltCd: 3.0,
 
@@ -64,6 +72,402 @@ const ATMOS = {
     for (let i = 0; i < BOOM_N; i++) {
       this.booms.push({ on: false, p: new V3(), d: new V3(0, 0, 1), r: new V3(1, 0, 0), u: new V3(0, 1, 0), age: 0, life: 0.85 });
     }
+    this.shipSmokes = []; this.shipSmokeIdx = 0;
+    for (let i = 0; i < SHIP_SMOKE_N; i++) {
+      this.shipSmokes.push({ on: false, x: 0, y: 0, z: 0, vx: 0, vy: 6, vz: 0, r0: 1.5, r1: 5, age: 0, life: 4, rot: 0, spin: 0, hot: 0, tilt: 0 });
+    }
+    this.shipFoams = []; this.shipFoamIdx = 0;
+    for (let i = 0; i < SHIP_FOAM_N; i++) {
+      this.shipFoams.push({ on: false, x: 0, z: 0, r0: 2, r1: 9, age: 0, life: 2.6, amp: 0.8, rot: 0 });
+    }
+    this.buildSky();
+  },
+
+  /* ---- High-Altitude Vector Celestial Sphere: Twinkling Stars, Coordinate Grid & Horizon Moon/Sun ---- */
+  buildSky() {
+    if (this.skyGroup || typeof scene === 'undefined' || !scene) return;
+    const grp = new THREE.Group();
+    this.skyAz = (typeof ROUTE !== 'undefined' ? ROUTE.heading : 0) + 0.30;
+    grp.rotation.y = this.skyAz;
+    grp.visible = false;
+
+    const lineVS = `
+      attribute float aAlpha;
+      varying float vA;
+      void main() {
+        vA = aAlpha;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`;
+    const lineFS = `
+      uniform vec3 uColor;
+      uniform float uAlpha;
+      varying float vA;
+      void main() {
+        gl_FragColor = vec4(uColor * (vA * uAlpha), 1.0);
+      }`;
+    const makeSkyLines = (posArr, alpArr, order) => {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+      geo.setAttribute('aAlpha', new THREE.Float32BufferAttribute(alpArr, 1));
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uColor: { value: new THREE.Color(0xffffff) }, uAlpha: { value: 0 } },
+        vertexShader: lineVS, fragmentShader: lineFS,
+        transparent: true, depthTest: true, depthWrite: false, blending: THREE.AdditiveBlending
+      });
+      const mesh = new THREE.LineSegments(geo, mat);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = order;
+      grp.add(mesh);
+      return { mesh, mat };
+    };
+
+    const sph = (az, el, R) => {
+      const ce = Math.cos(el);
+      return [Math.sin(az) * ce * R, Math.sin(el) * R, Math.cos(az) * ce * R];
+    };
+    const pushSeg = (pos, alp, a, b, a0, a1) => {
+      pos.push(a[0], a[1], a[2], b[0], b[1], b[2]);
+      alp.push(a0, a1 == null ? a0 : a1);
+    };
+
+    const bEl = SKY_BODY_EL;
+    const bDir = [0, Math.sin(bEl), Math.cos(bEl)];
+    const tRight = [1, 0, 0];
+    const tUp = [0, Math.cos(bEl), -Math.sin(bEl)];
+
+    // 1. Celestial Sphere Coordinate Grid (parallels, meridians, zenith reticle, horizon ticks & ecliptic arc)
+    const gPos = [], gAlp = [];
+    for (const elDeg of [0, 15, 30, 45, 60, 75]) {
+      const el = elDeg * DEG;
+      const al = elDeg === 0 ? 0.54 : (elDeg % 30 === 0 ? 0.34 : 0.20);
+      const segs = 72;
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i / segs) * TAU, a1 = ((i + 1) / segs) * TAU;
+        if (elDeg === 15) {
+          const midA = angleWrap((a0 + a1) * 0.5);
+          if (Math.abs(midA) < 5.4 * DEG) continue;
+        }
+        pushSeg(gPos, gAlp, sph(a0, el, SKY_R), sph(a1, el, SKY_R), al, al);
+      }
+    }
+    for (let azDeg = 0; azDeg < 360; azDeg += 15) {
+      const az = azDeg * DEG;
+      const major = azDeg % 45 === 0;
+      const elMin = major ? -3 : 0, elMax = major ? 82 : 75, step = major ? 3 : 5;
+      const baseAl = major ? 0.34 : 0.17;
+      for (let eDeg = elMin; eDeg < elMax; eDeg += step) {
+        if (azDeg === 0 && eDeg >= 7 && eDeg < 20) continue;
+        const e0 = eDeg * DEG, e1 = Math.min(elMax, eDeg + step) * DEG;
+        const al0 = baseAl * smoothstep(-3.5, 2.0, eDeg);
+        const al1 = baseAl * smoothstep(-3.5, 2.0, Math.min(elMax, eDeg + step));
+        pushSeg(gPos, gAlp, sph(az, e0, SKY_R), sph(az, e1, SKY_R), al0, al1);
+      }
+    }
+    // Zenith astronomical reticle ring (+82°) + crosshair
+    for (let i = 0; i < 36; i++) {
+      const a0 = (i / 36) * TAU, a1 = ((i + 1) / 36) * TAU;
+      pushSeg(gPos, gAlp, sph(a0, 82 * DEG, SKY_R), sph(a1, 82 * DEG, SKY_R), 0.40, 0.40);
+    }
+    for (let k = 0; k < 4; k++) {
+      const az = k * Math.PI * 0.5;
+      pushSeg(gPos, gAlp, sph(az, 85.5 * DEG, SKY_R), sph(az, 89.2 * DEG, SKY_R), 0.44, 0.44);
+    }
+    // Fine degree ticks along the celestial horizon
+    for (let azDeg = 0; azDeg < 360; azDeg += 5) {
+      const az = azDeg * DEG, big = azDeg % 15 === 0;
+      pushSeg(gPos, gAlp, sph(az, -0.5 * DEG, SKY_R), sph(az, (big ? 1.3 : 0.75) * DEG, SKY_R), big ? 0.46 : 0.28, big ? 0.46 : 0.28);
+    }
+    // Tilted dashed ecliptic great-circle passing cleanly through the horizon Moon/Sun
+    const eclTilt = 21 * DEG, ct = Math.cos(eclTilt), st = Math.sin(eclTilt);
+    const e2 = [tRight[0] * ct + tUp[0] * st, tRight[1] * ct + tUp[1] * st, tRight[2] * ct + tUp[2] * st];
+    const eclPt = t => {
+      const c = Math.cos(t), s = Math.sin(t);
+      return [(bDir[0] * c + e2[0] * s) * SKY_R, (bDir[1] * c + e2[1] * s) * SKY_R, (bDir[2] * c + e2[2] * s) * SKY_R];
+    };
+    const eclN = 120;
+    for (let i = 0; i < eclN; i += 2) {
+      const t0 = (i / eclN) * TAU, t1 = ((i + 1) / eclN) * TAU;
+      if (Math.abs(angleWrap((t0 + t1) * 0.5)) < 6.0 * DEG) continue;
+      const p0 = eclPt(t0), p1 = eclPt(t1);
+      if (p0[1] < -SKY_R * 0.03 && p1[1] < -SKY_R * 0.03) continue;
+      const f0 = smoothstep(-SKY_R * 0.03, SKY_R * 0.05, p0[1]);
+      const f1 = smoothstep(-SKY_R * 0.03, SKY_R * 0.05, p1[1]);
+      pushSeg(gPos, gAlp, p0, p1, 0.36 * f0, 0.36 * f1);
+    }
+    this.skyGridMat = makeSkyLines(gPos, gAlp, -6).mat;
+
+    // 2. Twinkling Starfield + 4-Point Vector Sparkle Crosses for Brightest Stars
+    let seed = 133742;
+    const sRand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+    const stPos = [], stCol = [], stSz = [], stPh = [], stSp = [];
+    const crPos = [], crAlp = [], crPh = [], crSp = [];
+    const bodyCosCut = Math.cos(5.8 * DEG);
+    const galTilt = 29 * DEG, gCt = Math.cos(galTilt), gSt = Math.sin(galTilt);
+
+    let made = 0, guard = 0;
+    while (made < 380 && guard < 1200) {
+      guard++;
+      let dx, dy, dz;
+      if (made < 120) {
+        // Gentle galactic band concentration across upper hemisphere
+        const a = sRand() * TAU;
+        const off = (sRand() + sRand() - 1) * 0.30;
+        const x0 = Math.cos(a) * Math.cos(off), y0 = Math.sin(off), z0 = Math.sin(a) * Math.cos(off);
+        dx = x0;
+        dy = y0 * gCt + z0 * gSt;
+        dz = -y0 * gSt + z0 * gCt;
+        if (dy < -0.02) continue;
+      } else {
+        const az = sRand() * TAU;
+        const sinEl = -0.015 + sRand() * 1.01;
+        const el = Math.asin(clamp(sinEl, -0.015, 0.999));
+        const ce = Math.cos(el);
+        dx = Math.sin(az) * ce; dy = Math.sin(el); dz = Math.cos(az) * ce;
+      }
+      // Keep stars clear of the Moon/Sun wireframe disc
+      if (dx * bDir[0] + dy * bDir[1] + dz * bDir[2] > bodyCosCut) continue;
+
+      const hFade = smoothstep(-0.015, 0.08, dy);
+      const isBright = sRand() < 0.085;
+      const sz = isBright ? (4.6 + sRand() * 2.4) : (2.1 + Math.pow(sRand(), 1.55) * 2.4);
+      const tintR = sRand();
+      const cr = (tintR < 0.34 ? 0.78 : tintR < 0.80 ? 1.00 : 1.00) * hFade;
+      const cg = (tintR < 0.34 ? 0.90 : tintR < 0.80 ? 1.00 : 0.94) * hFade;
+      const cb = (tintR < 0.34 ? 1.00 : tintR < 0.80 ? 1.00 : 0.80) * hFade;
+      const phase = sRand() * TAU, speed = 1.2 + sRand() * 3.1;
+
+      const Rst = 5200;
+      const sx = dx * Rst, sy = dy * Rst, szp = dz * Rst;
+      stPos.push(sx, sy, szp);
+      stCol.push(cr, cg, cb);
+      stSz.push(sz); stPh.push(phase); stSp.push(speed);
+
+      if (isBright && hFade > 0.35) {
+        // Tangent 4-point vector star-cross sparkle
+        const arm = 26 + (sz - 4.6) * 8;
+        let rx = -dz, ry = 0, rz = dx;
+        const rl = Math.hypot(rx, rz);
+        if (rl < 1e-3) { rx = 1; rz = 0; } else { rx /= rl; rz /= rl; }
+        const ux = dy * rz - dz * ry, uy = dz * rx - dx * rz, uz = dx * ry - dy * rx;
+        const Rc = 5190;
+        const cx = dx * Rc, cy = dy * Rc, cz = dz * Rc;
+        crPos.push(
+          cx - rx * arm, cy - ry * arm, cz - rz * arm, cx + rx * arm, cy + ry * arm, cz + rz * arm,
+          cx - ux * arm, cy - uy * arm, cz - uz * arm, cx + ux * arm, cy + uy * arm, cz + uz * arm
+        );
+        for (let k = 0; k < 4; k++) { crAlp.push(0.75 * hFade); crPh.push(phase); crSp.push(speed); }
+      }
+      made++;
+    }
+
+    const stGeo = new THREE.BufferGeometry();
+    stGeo.setAttribute('position', new THREE.Float32BufferAttribute(stPos, 3));
+    stGeo.setAttribute('aColor', new THREE.Float32BufferAttribute(stCol, 3));
+    stGeo.setAttribute('aSize', new THREE.Float32BufferAttribute(stSz, 1));
+    stGeo.setAttribute('aPhase', new THREE.Float32BufferAttribute(stPh, 1));
+    stGeo.setAttribute('aSpeed', new THREE.Float32BufferAttribute(stSp, 1));
+    this.skyStarMat = new THREE.ShaderMaterial({
+      uniforms: { uTex: { value: TEX.glow }, uTint: { value: new THREE.Color(0xffffff) }, uTime: { value: 0 }, uAlpha: { value: 0 }, uPR: { value: 1 } },
+      vertexShader: `
+        attribute vec3 aColor; attribute float aSize, aPhase, aSpeed;
+        uniform float uTime, uPR;
+        varying vec3 vC; varying float vTw;
+        void main() {
+          float tw = 0.56 + 0.44 * sin(uTime * aSpeed + aPhase) * (0.72 + 0.28 * cos(uTime * aSpeed * 0.41 + aPhase * 1.63));
+          vC = aColor; vTw = tw;
+          gl_PointSize = clamp(aSize * uPR * (0.72 + 0.42 * tw), 1.4, 15.0);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: `
+        uniform sampler2D uTex; uniform vec3 uTint; uniform float uAlpha;
+        varying vec3 vC; varying float vTw;
+        void main() {
+          vec4 t = texture2D(uTex, gl_PointCoord);
+          gl_FragColor = vec4(vC * uTint * (t.r * t.a * vTw * uAlpha), 1.0);
+        }`,
+      transparent: true, depthTest: true, depthWrite: false, blending: THREE.AdditiveBlending
+    });
+    const stPts = new THREE.Points(stGeo, this.skyStarMat);
+    stPts.frustumCulled = false; stPts.renderOrder = -5;
+    grp.add(stPts);
+
+    const crGeo = new THREE.BufferGeometry();
+    crGeo.setAttribute('position', new THREE.Float32BufferAttribute(crPos, 3));
+    crGeo.setAttribute('aAlpha', new THREE.Float32BufferAttribute(crAlp, 1));
+    crGeo.setAttribute('aPhase', new THREE.Float32BufferAttribute(crPh, 1));
+    crGeo.setAttribute('aSpeed', new THREE.Float32BufferAttribute(crSp, 1));
+    this.skyCrossMat = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(0xffffff) }, uTime: { value: 0 }, uAlpha: { value: 0 } },
+      vertexShader: `
+        attribute float aAlpha, aPhase, aSpeed; uniform float uTime; varying float vA;
+        void main() {
+          vA = aAlpha * (0.42 + 0.58 * sin(uTime * aSpeed + aPhase));
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: lineFS,
+      transparent: true, depthTest: true, depthWrite: false, blending: THREE.AdditiveBlending
+    });
+    const crMesh = new THREE.LineSegments(crGeo, this.skyCrossMat);
+    crMesh.frustumCulled = false; crMesh.renderOrder = -5;
+    grp.add(crMesh);
+
+    // 3. Minimalist Wireframe Horizon Disc: Moon & Sun
+    const discPt = (u, v, rad) => {
+      const px = bDir[0] * SKY_BODY_R + (tRight[0] * u + tUp[0] * v) * rad;
+      const py = bDir[1] * SKY_BODY_R + (tRight[1] * u + tUp[1] * v) * rad;
+      const pz = bDir[2] * SKY_BODY_R + (tRight[2] * u + tUp[2] * v) * rad;
+      const k = SKY_BODY_R / Math.hypot(px, py, pz);
+      return [px * k, py * k, pz * k];
+    };
+    const pushCircle = (pos, alp, cu, cv, r, segs, rad, al) => {
+      let prev = discPt(cu + r, cv, rad);
+      for (let i = 1; i <= segs; i++) {
+        const a = (i / segs) * TAU;
+        const cur = discPt(cu + Math.cos(a) * r, cv + Math.sin(a) * r, rad);
+        pushSeg(pos, alp, prev, cur, al, al);
+        prev = cur;
+      }
+    };
+
+    // 3a. Minimalist Wireframe Moon (outer rim, halo, crescent terminator, sparse meridians/parallels, 3 craters)
+    const mPos = [], mAlp = [], mRad = SKY_BODY_R * Math.tan(4.2 * DEG);
+    pushCircle(mPos, mAlp, 0, 0, 1.00, 56, mRad, 1.00);
+    pushCircle(mPos, mAlp, 0, 0, 1.12, 48, mRad, 0.26);
+    for (const [xScale, al] of [[-0.34, 0.78], [0.26, 0.28], [0.70, 0.24]]) {
+      const segs = 28;
+      for (let i = 0; i < segs; i++) {
+        const a0 = -Math.PI * 0.5 + (i / segs) * Math.PI;
+        const a1 = -Math.PI * 0.5 + ((i + 1) / segs) * Math.PI;
+        pushSeg(mPos, mAlp, discPt(xScale * Math.cos(a0), Math.sin(a0), mRad), discPt(xScale * Math.cos(a1), Math.sin(a1), mRad), al, al);
+      }
+    }
+    for (const latV of [-0.42, 0.42]) {
+      const wMax = Math.sqrt(1 - latV * latV);
+      const uL = -0.34 * wMax, uR = wMax;
+      const segs = 14;
+      for (let i = 0; i < segs; i++) {
+        const u0 = lerp(uL, uR, i / segs), u1 = lerp(uL, uR, (i + 1) / segs);
+        pushSeg(mPos, mAlp, discPt(u0, latV, mRad), discPt(u1, latV, mRad), 0.24, 0.24);
+      }
+    }
+    pushCircle(mPos, mAlp, 0.36, 0.26, 0.16, 18, mRad, 0.44);
+    pushCircle(mPos, mAlp, 0.15, -0.34, 0.21, 20, mRad, 0.40);
+    pushCircle(mPos, mAlp, 0.58, -0.10, 0.11, 14, mRad, 0.38);
+    pushSeg(mPos, mAlp, discPt(0, -1.16, mRad), discPt(0, -1.78, mRad), 0.28, 0.04);
+    const moonObj = makeSkyLines(mPos, mAlp, -4);
+    this.skyMoonMesh = moonObj.mesh; this.skyMoonMat = moonObj.mat;
+
+    // 3b. Minimalist Wireframe Sun (concentric discs, lower horizontal horizon slices & delicate radial corona ticks)
+    const sPos = [], sAlp = [], sRad = SKY_BODY_R * Math.tan(4.6 * DEG);
+    pushCircle(sPos, sAlp, 0, 0, 1.00, 56, sRad, 1.00);
+    pushCircle(sPos, sAlp, 0, 0, 0.85, 48, sRad, 0.46);
+    pushCircle(sPos, sAlp, 0, 0, 1.16, 48, sRad, 0.20);
+    for (const [vLine, al] of [[-0.16, 0.56], [-0.36, 0.66], [-0.56, 0.74], [-0.74, 0.78]]) {
+      const hw = Math.sqrt(Math.max(0.01, 1 - vLine * vLine));
+      pushSeg(sPos, sAlp, discPt(-hw, vLine, sRad), discPt(hw, vLine, sRad), al, al);
+    }
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * TAU, ca = Math.cos(a), sa = Math.sin(a);
+      const rIn = 1.05, rOut = (k % 2 === 0) ? 1.32 : 1.21, al = (k % 2 === 0) ? 0.68 : 0.42;
+      pushSeg(sPos, sAlp, discPt(ca * rIn, sa * rIn, sRad), discPt(ca * rOut, sa * rOut, sRad), al, al * 0.25);
+    }
+    pushSeg(sPos, sAlp, discPt(0, -1.20, sRad), discPt(0, -1.80, sRad), 0.28, 0.04);
+    const sunObj = makeSkyLines(sPos, sAlp, -4);
+    this.skySunMesh = sunObj.mesh; this.skySunMat = sunObj.mat;
+
+    scene.add(grp);
+    this.skyGroup = grp;
+  },
+
+  cycleCelestialMode() {
+    this.celestialMode = this.celestialMode === 'auto' ? 'moon' : (this.celestialMode === 'moon' ? 'sun' : 'auto');
+    return this.celestialMode;
+  },
+
+  updateSky() {
+    if (!this.skyGroup || typeof camera === 'undefined' || !camera) return;
+    this.skyGroup.position.copy(camera.position);
+    const camY = camera.position.y;
+    const aboveClouds = smoothstep(200, 265, camY);
+    const wxClear = lerp(1 - smoothstep(0.45, 0.85, this.wx) * 0.74, 1.0, aboveClouds);
+
+    const bodyVis = smoothstep(105, 245, camY) * wxClear;
+    const starVis = smoothstep(125, 290, camY) * wxClear;
+    const gridVis = smoothstep(155, 325, camY) * (0.45 + 0.55 * wxClear);
+
+    const show = bodyVis > 0.004 || starVis > 0.004 || gridVis > 0.004;
+    this.skyGroup.visible = show;
+    if (!show) return;
+
+    const pr = (typeof renderer !== 'undefined' && renderer) ? renderer.getPixelRatio() : 1;
+    const isSun = this.celestialMode === 'sun'
+      ? true
+      : this.celestialMode === 'moon'
+        ? false
+        : (PAL.hud.r > 0.75 && PAL.hud.r - PAL.hud.b > 0.30);
+
+    _atSkyGrid.copy(PAL.grid).lerp(PAL.ally, 0.35).lerp(PAL.white, 0.24);
+    this.skyGridMat.uniforms.uColor.value.copy(_atSkyGrid);
+    this.skyGridMat.uniforms.uAlpha.value = gridVis * 0.42;
+
+    _atSkyTint.copy(PAL.white).lerp(PAL.ally, 0.16);
+    this.skyStarMat.uniforms.uTint.value.copy(_atSkyTint);
+    this.skyStarMat.uniforms.uTime.value = T;
+    this.skyStarMat.uniforms.uAlpha.value = starVis * 0.96;
+    this.skyStarMat.uniforms.uPR.value = pr;
+
+    this.skyCrossMat.uniforms.uColor.value.copy(_atSkyTint);
+    this.skyCrossMat.uniforms.uTime.value = T;
+    this.skyCrossMat.uniforms.uAlpha.value = starVis * 0.62;
+
+    this.skyMoonMesh.visible = !isSun && bodyVis > 0.004;
+    if (this.skyMoonMesh.visible) {
+      _atSkyBody.copy(PAL.land).lerp(PAL.white, 0.62);
+      this.skyMoonMat.uniforms.uColor.value.copy(_atSkyBody);
+      this.skyMoonMat.uniforms.uAlpha.value = bodyVis * 0.88;
+    }
+
+    this.skySunMesh.visible = isSun && bodyVis > 0.004;
+    if (this.skySunMesh.visible) {
+      _atSkyBody.copy(PAL.flare).lerp(PAL.white, 0.25);
+      this.skySunMat.uniforms.uColor.value.copy(_atSkyBody);
+      this.skySunMat.uniforms.uAlpha.value = bodyVis * 0.90;
+    }
+  },
+
+  spawnShipSmoke(pos, shipScale, hotFrac) {
+    const s = this.shipSmokes[this.shipSmokeIdx];
+    this.shipSmokeIdx = (this.shipSmokeIdx + 1) % SHIP_SMOKE_N;
+    const sc = shipScale || 2.4;
+    const hot = clamp(hotFrac || 0, 0, 1);
+    s.on = true;
+    s.x = pos.x; s.y = pos.y; s.z = pos.z;
+    s.vx = rand(-1.1, 1.1) + 1.6;
+    s.vy = rand(5.2, 8.8) * clamp(sc / 2.5, 0.85, 1.45);
+    s.vz = rand(-1.1, 1.1) + 0.5;
+    s.r0 = (0.8 + sc * 0.36) * rand(0.82, 1.16);
+    s.r1 = (3.0 + sc * 1.25) * rand(0.90, 1.35);
+    s.age = 0; s.life = rand(3.2, 5.2);
+    s.rot = rand(0, TAU); s.spin = rand(-0.75, 0.75);
+    s.hot = hot; s.tilt = rand(-0.22, 0.22);
+    if (hot > 0.25) {
+      GLOW.spawn(pos, {
+        c: Math.random() < 0.45 ? PAL.enemy : PAL.flare,
+        s: rand(1.1, 2.2) * clamp(sc / 2.5, 0.8, 1.5),
+        life: rand(0.45, 0.95),
+        v: _gmV.set(rand(-2.2, 2.2), rand(3.5, 7.5), rand(-2.2, 2.2))
+      });
+    }
+  },
+
+  spawnShipFoam(x, z, r0, r1, life, amp) {
+    const f = this.shipFoams[this.shipFoamIdx];
+    this.shipFoamIdx = (this.shipFoamIdx + 1) % SHIP_FOAM_N;
+    f.on = true; f.x = x; f.z = z;
+    f.r0 = r0; f.r1 = r1;
+    f.age = 0; f.life = life || 2.6;
+    f.amp = amp == null ? 0.85 : amp;
+    f.rot = rand(0, TAU);
   },
 
   clearWakes() {
@@ -71,6 +475,8 @@ const ATMOS = {
     for (const w of this.shipWakes) { w.on = false; w.prev = null; }
     for (const s of this.sprays) s.on = false;
     for (const b of this.booms) b.on = false;
+    for (const s of this.shipSmokes) s.on = false;
+    for (const f of this.shipFoams) f.on = false;
   },
 
   spawnSonicBoom(pos, dir, up) {
@@ -384,6 +790,22 @@ const ATMOS = {
       s.p.addScaledVector(s.v, dt);
       if (s.p.y < 0.15) s.on = false;
     }
+    // Update sinking ship smoke columns & expanding white foam rings
+    for (const s of this.shipSmokes) {
+      if (!s.on) continue;
+      s.age += dt;
+      if (s.age >= s.life) { s.on = false; continue; }
+      s.x += (s.vx + this.wx * 2.2) * dt;
+      s.y += s.vy * dt;
+      s.z += s.vz * dt;
+      s.vy *= Math.max(0, 1 - dt * 0.26);
+      s.rot += s.spin * dt;
+    }
+    for (const f of this.shipFoams) {
+      if (!f.on) continue;
+      f.age += dt;
+      if (f.age >= f.life) f.on = false;
+    }
 
     // Emit sea-skimming water wake for player, wingmen & low enemy aircraft
     const p0 = SQUAD.planes[0];
@@ -435,6 +857,7 @@ const ATMOS = {
   },
 
   draw() {
+    this.updateSky();
     const camP = camera.position;
     const overcastK = clamp((this.wx - 0.36) / 0.32, 0, 1);
     const stormK = clamp((this.wx - 0.65) / 0.30, 0, 1);
@@ -579,6 +1002,63 @@ const ATMOS = {
       );
     }
 
+    // Sinking ship expanding white foam rings on water surface
+    for (const f of this.shipFoams) {
+      if (!f.on) continue;
+      const dxC = f.x - camP.x, dzC = f.z - camP.z;
+      if (dxC * dxC + dzC * dzC > 1450 * 1450) continue;
+      const u = f.age / f.life;
+      const fade = Math.pow(1 - u, 1.35) * f.amp;
+      if (fade < 0.025) continue;
+      const ease = 1 - Math.pow(1 - u, 2.2);
+      const r = lerp(f.r0, f.r1, ease);
+      _gmP.set(f.x, 0.22, f.z);
+      LINES.circle(_gmP, r, PAL.white, fade * 0.92, true, 1.65, 22);
+      if (u < 0.78) {
+        LINES.circle(_gmP, r * 0.65, PAL.white, fade * 0.54, true, 1.15, 16);
+      }
+      if (u < 0.68) {
+        for (let k = 0; k < 6; k++) {
+          const a = f.rot + (k / 6) * TAU;
+          const ca = Math.cos(a), sa = Math.sin(a);
+          const rIn = r * 0.80, rOut = r * 1.12;
+          LINES.add(f.x + ca * rIn, 0.22, f.z + sa * rIn, f.x + ca * rOut, 0.22, f.z + sa * rOut, PAL.white, fade * 0.45, 0.04, 1.0);
+        }
+      }
+    }
+
+    // Sinking ship rising billowing wireframe smoke columns
+    for (const s of this.shipSmokes) {
+      if (!s.on) continue;
+      const dxC = s.x - camP.x, dzC = s.z - camP.z;
+      if (dxC * dxC + dzC * dzC > 1550 * 1550) continue;
+      const u = s.age / s.life;
+      const env = Math.sin(Math.min(1, u * 4.5) * Math.PI * 0.5) * Math.pow(1 - u, 1.35);
+      if (env < 0.025) continue;
+      const r = lerp(s.r0, s.r1, Math.pow(u, 0.78));
+      const hotK = s.hot * clamp(1 - u * 3.8, 0, 1);
+      _atSmoke.copy(this.colSmoke);
+      if (hotK > 0.02) _atSmoke.lerp(PAL.flare, hotK * 0.72);
+      const segs = 8;
+      let px = s.x + Math.cos(s.rot) * r, pz = s.z + Math.sin(s.rot) * r, py = s.y + Math.sin(s.rot) * r * s.tilt;
+      for (let k = 1; k <= segs; k++) {
+        const a = s.rot + (k / segs) * TAU;
+        const nx = s.x + Math.cos(a) * r, nz = s.z + Math.sin(a) * r, ny = s.y + Math.sin(a) * r * s.tilt;
+        LINES.add(px, py, pz, nx, ny, nz, _atSmoke, env * 0.68, env * 0.68, 1.25);
+        px = nx; py = ny; pz = nz;
+      }
+      // Rising vertical smoke column ribs linking puffs into a cohesive billowing plume
+      const hSpan = r * 0.82;
+      for (let k = 0; k < 2; k++) {
+        const a = s.rot + k * Math.PI + 0.6;
+        const ox = Math.cos(a) * r * 0.48, oz = Math.sin(a) * r * 0.48;
+        LINES.add(s.x + ox, Math.max(0.25, s.y - hSpan), s.z + oz, s.x - ox * 0.5, s.y + hSpan, s.z - oz * 0.5, _atSmoke, env * 0.48, env * 0.16, 1.05);
+      }
+      if (hotK > 0.25) {
+        GLOW.dot(_gmP.set(s.x, s.y, s.z), 1.45 * hotK, PAL.enemy, env * 0.75);
+      }
+    }
+
     // 3c. Expanding 3D sonic boom shockwave rings left in the air at the Mach 1.0 breach point
     _atVapor.copy(PAL.ally).lerp(PAL.white, 0.72);
     for (const b of this.booms) {
@@ -660,6 +1140,8 @@ const ATMOS = {
     for (const w of this.shipWakes) { if (w.on) { w.x -= dx; w.z -= dz; } }
     for (const s of this.sprays) { if (s.on) { s.p.x -= dx; s.p.z -= dz; } }
     for (const b of this.booms) { if (b.on) { b.p.x -= dx; b.p.z -= dz; } }
+    for (const s of this.shipSmokes) { if (s.on) { s.x -= dx; s.z -= dz; } }
+    for (const f of this.shipFoams) { if (f.on) { f.x -= dx; f.z -= dz; } }
     for (const b of this.bolts) {
       if (!b.on) continue;
       b.hit.x -= dx; b.hit.z -= dz;

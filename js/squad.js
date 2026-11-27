@@ -623,6 +623,11 @@ const SQUAD = {
           : clamp(0.45 + (p.speed - 20) / 34, 0.45, 0.98);
         GAME.drawJetExhaust(p.pos, p.dir, p.up, GAME.aircraft, wThr, PAL.friend, p.idx * 2.1, 1);
       }
+      if (typeof GAME !== 'undefined' && GAME.drawHardpoints3D && (!playerMode || p.idx > 0)) {
+        if (p.idx === 0 || p.pos.distanceToSquared(camera.position) < 260 * 260) {
+          GAME.drawHardpoints3D(p, GAME.aircraft, { isPlayer: false });
+        }
+      }
       if (CFG.dropLines) LINES.drop(p.pos, PAL.friend, 0.95, 3.2);
       p.label.visible = CFG.labels && !(playerMode && p.idx === 0 && (GAME.camMode === 'chase' || GAME.camMode === 'close'));
       p.label.position.copy(p.pos).y += 2.5;

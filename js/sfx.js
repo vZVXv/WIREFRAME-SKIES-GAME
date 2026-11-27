@@ -216,25 +216,30 @@ const SFX = {
     const now = this.ctx.currentTime, L = this.loops;
     const ev = this.engineVol;
     const prof = ENGINE_PROFILES[p.acId] || ENGINE_PROFILES.f16;
-    const thr = clamp(p.thr || 0.5, 0.1, 1.38);
+    const altOff = !!p.altEngineOff;
+    const altS = clamp(p.altStarve || 0, 0, 1);
+    const altF = clamp(p.altFlameout || 0, 0, 1);
+    const thrMul = altOff ? 0 : (altS > 0 ? clamp((1 - altS * 0.65) * (1 - altF * 0.72), 0.10, 1) : 1);
+    const thr = altOff ? 0 : clamp((p.thr || 0.5) * thrMul, 0.08, 1.38);
     const spdNorm = clamp((p.speed || 30) / 68, 0.1, 1.25);
-    const ab = clamp((thr - 1.02) / 0.33, 0, 1);
+    const ab = altOff ? 0 : clamp((thr - 1.02) / 0.33, 0, 1) * (1 - altS * 0.85) * (1 - altF);
     const cockpitK = p.cockpit ? 0.68 : 1.0;
     const ordK = p.ordCam ? 0.22 : 1.0; // quieten own jet engine while riding bomb/missile cam
 
-    // 1. Turbine whine scales with throttle + speed
-    const rpm = 0.62 + thr * 0.62 + spdNorm * 0.16;
-    L.turbOsc1.frequency.setTargetAtTime(prof.f1 * rpm, now, 0.07);
-    L.turbOsc2.frequency.setTargetAtTime(prof.f2 * rpm * 1.015, now, 0.07);
-    L.turbFilt.frequency.setTargetAtTime((prof.f2 * 1.35) * rpm, now, 0.08);
-    const turbVol = (0.016 + thr * 0.022) * prof.whine * (p.cockpit ? 1.15 : 0.85) * ordK * ev;
-    L.turbGain.gain.setTargetAtTime(turbVol, now, 0.07);
+    // 1. Turbine whine (spools down to silence when flamed out >8000 m)
+    const rpm = altOff ? 0.22 : (0.62 + thr * 0.62 + spdNorm * 0.16);
+    const spoolTau = altOff ? 0.32 : 0.07;
+    L.turbOsc1.frequency.setTargetAtTime(prof.f1 * rpm, now, spoolTau);
+    L.turbOsc2.frequency.setTargetAtTime(prof.f2 * rpm * 1.015, now, spoolTau);
+    L.turbFilt.frequency.setTargetAtTime((prof.f2 * 1.35) * rpm, now, spoolTau);
+    const turbVol = altOff ? 0 : (0.016 + thr * 0.022) * prof.whine * (p.cockpit ? 1.15 : 0.85) * ordK * ev;
+    L.turbGain.gain.setTargetAtTime(turbVol, now, altOff ? 0.22 : 0.07);
 
-    // 2. Jet exhaust roar
+    // 2. Jet exhaust roar (cuts cleanly on flameout)
     const roarCut = (prof.lp * (0.55 + thr * 0.72 + spdNorm * 0.35)) * (p.cockpit ? 0.65 : 1.0);
     L.roarFilt.frequency.setTargetAtTime(clamp(roarCut, 140, 2200), now, 0.08);
-    const roarVol = (0.028 + thr * 0.056 + spdNorm * 0.022) * cockpitK * ordK * ev;
-    L.roarGain.gain.setTargetAtTime(roarVol, now, 0.08);
+    const roarVol = altOff ? 0 : (0.028 + thr * 0.056 + spdNorm * 0.022) * cockpitK * ordK * ev;
+    L.roarGain.gain.setTargetAtTime(roarVol, now, altOff ? 0.18 : 0.08);
 
     // 3. Afterburner crackle & sub-rumble
     L.abFilt.frequency.setTargetAtTime(210 + ab * 260 + spdNorm * 90, now, 0.07);
@@ -268,10 +273,12 @@ const SFX = {
       this.gFilter.frequency.setTargetAtTime(cutHz, now, 0.08);
     }
 
-    // 8. Damaged engine roughness modulation
-    if (p.engDmg > 0.05) {
-      const wob = 1 - p.engDmg * 0.22 * (0.5 + 0.5 * Math.sin(now * 23));
-      L.turbOsc1.frequency.setTargetAtTime(prof.f1 * rpm * wob, now, 0.04);
+    // 8. Damaged & high-altitude starved engine roughness modulation
+    if (!altOff && (p.engDmg > 0.05 || altF > 0.05)) {
+      const rough = Math.max(p.engDmg || 0, altS * 0.85, altF);
+      const wob = 1 - rough * 0.26 * (0.5 + 0.5 * Math.sin(now * (21 + altS * 14)));
+      L.turbOsc1.frequency.setTargetAtTime(prof.f1 * rpm * wob, now, 0.035);
+      L.turbOsc2.frequency.setTargetAtTime(prof.f2 * rpm * 1.015 * wob, now, 0.035);
     }
   },
 
@@ -484,6 +491,13 @@ const SFX = {
   engineSputter() {
     this.tone('sawtooth', 98, 42, 0.18, 0.075);
     this.noiseBurst('brown', 'lowpass', 420, 110, 0.9, 0.22, 0.09, 0.01);
+  },
+  engineFlameout() {
+    // Deep compressor stall thump + unwinding turbine spool-down whine
+    this.tone('sawtooth', 140, 34, 0.55, 0.11);
+    this.tone('triangle', 340, 72, 0.78, 0.058);
+    this.noiseBurst('brown', 'lowpass', 520, 70, 0.8, 0.52, 0.13, 0.012);
+    this.tone('square', 760, 520, 0.11, 0.055, 0.05);
   },
   padlock(on) {
     if (on) {

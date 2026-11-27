@@ -189,7 +189,7 @@ const HUD = {
           <button class="menu-btn" id="mBtnCredits"><span>✦ АВТОРЫ</span><small>О ПРОЕКТЕ</small></button>
         </div>
         <div class="menu-hint menu-ver">
-          ВЕРСИЯ ИГРЫ: <b>${window.GAME_VERSION || 'BETA v2.5.4 · СБОРКА 113'}</b>
+          ВЕРСИЯ ИГРЫ: <b>${window.GAME_VERSION || 'BETA v3.0.0 · СБОРКА 130'}</b>
         </div>
       </div>
     `;
@@ -644,6 +644,8 @@ const HUD = {
       warnTxt = `⚠ НА ХВОСТЕ: ${GAME.tailHunterName || 'ИСТРЕБИТЕЛЬ'} — ОГОНЬ ИЗ ПУШКИ!`;
     } else if (pullUp) {
       warnTxt = '⚠ ТЯНИ ВВЕРХ — ЗЕМЛЯ!';
+    } else if (GAME.alive && GAME.altEngineOff && !GAME.ordCam.active) {
+      warnTxt = '⚠ ВЫСОТА >8000 М — ДВИГАТЕЛЬ ОТКЛЮЧЁН! ПОЛЁТ ПО ИНЕРЦИИ';
     } else if (GAME.alive && GAME.stalling && !GAME.ordCam.active) {
       warnTxt = '⚠ СВАЛИВАНИЕ — [SHIFT] ГАЗ / НОС ВНИЗ!';
     } else if (GAME.alive && GAME.kmh > 2000 && Math.abs(GAME.gLoad) > 4.6 && (GAME.gBlackout > 0.22 || GAME.gRedout > 0.22) && !GAME.ordCam.active) {
@@ -654,6 +656,9 @@ const HUD = {
       warnTxt = `⚠ ОТРИЦ. ПЕРЕГРУЗКА ${GAME.gLoad.toFixed(1)}G — КРАСНАЯ ПЕЛЕНА!`;
     } else if (GAME.alive && GAME.gDazeT > 0.35 && !GAME.ordCam.active) {
       warnTxt = `⚠ ДЕЗОРИЕНТАЦИЯ ПОСЛЕ ПЕРЕГРУЗКИ (${GAME.gDazeT.toFixed(1)} С)`;
+    } else if (GAME.alive && GAME.altStarve > 0.01 && !GAME.ordCam.active) {
+      const lossPct = Math.round((1 - (GAME.thrEffMul != null ? GAME.thrEffMul : 1)) * 100);
+      warnTxt = `⚠ ВЫСОТА >6000 М — ДВИГАТЕЛЬ ГЛОХНЕТ (ТЯГА -${lossPct}%)`;
     }
     const warnOn = warnTxt.length > 0;
     if (D.warnOn !== warnOn) { D.warnOn = warnOn; H.warn.classList.toggle('on', warnOn); }
@@ -1057,14 +1062,17 @@ const HUD = {
       ctx.fillStyle = inSoundBarrier ? '#ffffff' : G_DIM;
       ctx.fillText('КМ/Ч', tapeX + 8, spdY + 18);
 
-      const thrPct = Math.round(GAME.thrActual * 100), isAB = GAME.thrActual > 1.04;
-      const thrCol = GAME.airbrake ? WARN : isAB ? AMBER : G;
+      const altOff = !!GAME.altEngineOff;
+      const effThr = altOff ? 0 : GAME.thrActual * (GAME.thrEffMul != null ? GAME.thrEffMul : 1);
+      const thrPct = altOff ? 0 : Math.round(effThr * 100), isAB = effThr > 1.04;
+      const altFail = !altOff && GAME.altStarve > 0.01;
+      const thrCol = altOff ? ((Math.floor(T * 6) % 2 === 0) ? WARN : '#ffffff') : GAME.airbrake ? WARN : altFail ? ((Math.floor(T * 8) % 2 === 0 || GAME.altFlameout > 0.25) ? WARN : AMBER) : isAB ? AMBER : G;
       ctx.fillStyle = thrCol;
-      ctx.fillText(GAME.airbrake ? `ТОРМ ${thrPct}%` : isAB ? `ФОРС ${thrPct}%` : `ТЯГА ${thrPct}%`, tapeX + 8, spdY - 17);
+      ctx.fillText(altOff ? 'ВЫКЛ 0%' : GAME.airbrake ? `ТОРМ ${thrPct}%` : altFail ? `СБОЙ ${thrPct}%` : isAB ? `ФОРС ${thrPct}%` : `ТЯГА ${thrPct}%`, tapeX + 8, spdY - 17);
 
       // Compact smooth throttle gauge (actual spool fill + MIL detent + white wheel target pip)
       const tbX = tapeX + 8, tbY = spdY - 29, tbW = 50, tbH = 4;
-      const actF = clamp((GAME.thrActual - 0.12) / 1.23, 0, 1);
+      const actF = altOff ? 0 : clamp((effThr - 0.12) / 1.23, 0, 1);
       const setF = clamp((GAME.thrSetting - 0.12) / 1.23, 0, 1);
       const milX = tbX + ((1.0 - 0.12) / 1.23) * tbW;
       ctx.strokeStyle = G_SOFT; ctx.lineWidth = 1;
@@ -1077,26 +1085,52 @@ const HUD = {
 
       ctx.fillStyle = G; ctx.strokeStyle = G;    }
 
-    /* ---- 4. Right Altitude Box + Vertical Tape + VSI + Radar Altitude ---- */
+    /* ---- 4. Right Altitude Box + Vertical Tape + Thin-Air 8000–10000m Danger Band + VSI + Radar Altitude ---- */
     {
       const altY = cy - boxH * 0.14, tapeX = rightX + 8, tapeH = clamp(boxH * 0.34, 110, 180), pxPerM = tapeH / 800;
-      ctx.save(); ctx.beginPath(); ctx.rect(tapeX - 4, altY - tapeH * 0.5, 58, tapeH); ctx.clip();
+      const aTop = altY - tapeH * 0.5, aBot = altY + tapeH * 0.5;
+      ctx.save(); ctx.beginPath(); ctx.rect(tapeX - 4, aTop, 64, tapeH); ctx.clip();
       ctx.strokeStyle = G_DIM; ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.moveTo(tapeX, altY - tapeH * 0.5); ctx.lineTo(tapeX, altY + tapeH * 0.5); ctx.stroke();
-      ctx.strokeStyle = G; ctx.font = HUD_FONT_SM; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.beginPath(); ctx.moveTo(tapeX, aTop); ctx.lineTo(tapeX, aBot); ctx.stroke();
+
+      // Highlight 6000..8000 m sputter zone (amber) & 8000..10000 m engine cutoff zone (red) on the altitude tape
+      const yThin = altY - (6000 - altMSL) * pxPerM;
+      const yCut  = altY - (8000 - altMSL) * pxPerM;
+      const yCeil = altY - (10000 - altMSL) * pxPerM;
+      if (yThin >= aTop && yCut <= aBot) {
+        const y0 = Math.max(aTop, yCut), y1 = Math.min(aBot, yThin);
+        ctx.fillStyle = 'rgba(255, 230, 160, 0.14)';
+        ctx.fillRect(tapeX, y0, 10, Math.max(1, y1 - y0));
+        ctx.fillStyle = AMBER;
+        ctx.fillRect(tapeX - 1.0, y0, 2.4, Math.max(2, y1 - y0));
+      }
+      if (yCut >= aTop && yCeil <= aBot) {
+        const y0 = Math.max(aTop, yCeil), y1 = Math.min(aBot, yCut);
+        ctx.fillStyle = 'rgba(255, 82, 51, 0.20)';
+        ctx.fillRect(tapeX, y0, 10, Math.max(1, y1 - y0));
+        ctx.fillStyle = WARN;
+        ctx.fillRect(tapeX - 1.2, y0, 2.8, Math.max(2, y1 - y0));
+      }
+
+      ctx.font = HUD_FONT_SM; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       const baseM = Math.floor(altMSL / 100) * 100;
       for (let v = baseM - 600; v <= baseM + 600; v += 100) {
-        if (v < 0) continue;
+        if (v < 0 || v > 10000) continue;
         const y = altY - (v - altMSL) * pxPerM;
         if (Math.abs(y - altY) < 13) continue;
+        const tickCol = v >= 8000 ? WARN : v >= 6000 ? AMBER : G;
+        ctx.strokeStyle = tickCol;
+        ctx.fillStyle = tickCol;
         ctx.beginPath(); ctx.moveTo(tapeX, y); ctx.lineTo(tapeX + (v % 500 === 0 ? 9 : 5), y); ctx.stroke();
         if (v % 200 === 0) ctx.fillText(String(v), tapeX + 11, y);
       }
       ctx.restore();
 
-      ctx.lineWidth = 1.5; ctx.strokeStyle = G;
-      ctx.beginPath(); ctx.moveTo(tapeX - 2, altY); ctx.lineTo(tapeX - 8, altY - 9); ctx.lineTo(tapeX - 58, altY - 9); ctx.lineTo(tapeX - 58, altY + 9); ctx.lineTo(tapeX - 8, altY + 9); ctx.closePath(); ctx.stroke();
+      const altCol = GAME.altEngineOff ? WARN : GAME.altStarve > 0.01 ? AMBER : G;
+      ctx.lineWidth = 1.5; ctx.strokeStyle = altCol; ctx.fillStyle = altCol;
+      ctx.beginPath(); ctx.moveTo(tapeX - 2, altY); ctx.lineTo(tapeX - 8, altY - 9); ctx.lineTo(tapeX - 64, altY - 9); ctx.lineTo(tapeX - 64, altY + 9); ctx.lineTo(tapeX - 8, altY + 9); ctx.closePath(); ctx.stroke();
       ctx.font = HUD_FONT; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(String(altMSL), tapeX - 11, altY + 0.5);
+      ctx.fillStyle = G; ctx.strokeStyle = G;
 
       ctx.font = HUD_FONT_SM;
       const vsiInt = Math.round(GAME.vsi);
@@ -1501,7 +1535,7 @@ const HUD = {
         if (sd.engine > 0.05) dmgRing(jcx, jcy + (ac.id === 'b2' ? 10 : 22));
         if (sd.hud > 0.05)    dmgRing(jcx, jcy - (ac.id === 'b2' ? 14 : 20));
 
-        if (GAME.thrActual > 1.04) {
+        if (GAME.thrActual > 1.04 && !GAME.altEngineOff) {
           const abLen = 10 + Math.sin(T * 42) * 3.5;
           ctx.strokeStyle = AMBER; ctx.lineWidth = 1.6;
           const tailY = jcy + 27;
@@ -1536,20 +1570,23 @@ const HUD = {
         ctx.fillText(`α${GAME.aoa.toFixed(0)}°`, 5, 22);
         ctx.fillStyle = Math.abs(GAME.gLoad) > 5.8 ? WARN : G_DIM;
         ctx.fillText(`${GAME.gLoad.toFixed(1)}G`, 5, 33);
-        ctx.fillStyle = GAME.airbrake ? WARN : GAME.thrActual > 1.04 ? AMBER : G_DIM;
-        ctx.fillText(`${Math.round(GAME.thrActual * 100)}%`, 5, 44);
+        const mfdOff = !!GAME.altEngineOff;
+        const mfdEffT = mfdOff ? 0 : GAME.thrActual * (GAME.thrEffMul != null ? GAME.thrEffMul : 1);
+        ctx.fillStyle = mfdOff || GAME.airbrake ? WARN : GAME.altStarve > 0.01 ? AMBER : mfdEffT > 1.04 ? AMBER : G_DIM;
+        ctx.fillText(mfdOff ? 'ВЫКЛ' : `${Math.round(mfdEffT * 100)}%`, 5, 44);
 
-        const thrF = clamp(GAME.thrActual / 1.35, 0.04, 1);
+        const thrF = mfdOff ? 0 : clamp(mfdEffT / 1.35, 0.04, 1);
+        const thrBarCol = mfdOff ? WARN : GAME.altStarve > 0.01 ? AMBER : mfdEffT > 1.04 ? AMBER : G;
         const gF   = clamp(Math.abs(GAME.gLoad) / 9.0, 0.04, 1);
         const hpF  = clamp(GAME.hp / Math.max(1, GAME.maxHp), 0, 1);
         const mBars = (ac.id === 'b2')
           ? [
-              ['1', thrF, GAME.thrActual > 1.04 ? AMBER : G],
-              ['2', thrF, GAME.thrActual > 1.04 ? AMBER : G],
+              ['1', thrF, thrBarCol],
+              ['2', thrF, thrBarCol],
               ['К', hpF,  hpF < 0.35 ? WARN : G]
             ]
           : [
-              ['Т', thrF, GAME.thrActual > 1.04 ? AMBER : G],
+              ['Т', thrF, thrBarCol],
               ['G', gF,   Math.abs(GAME.gLoad) > 5.8 ? WARN : G],
               ['К', hpF,  hpF < 0.35 ? WARN : G]
             ];
@@ -1567,7 +1604,7 @@ const HUD = {
         ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
         const dList = [];
         if (sd.wing > 0.05) dList.push('КРЛ');
-        if (sd.engine > 0.05) dList.push('ДВГ');
+        if (sd.engine > 0.05 || GAME.altStarve > 0.01 || GAME.altEngineOff) dList.push('ДВГ');
         if (sd.hud > 0.05) dList.push('ИЛС');
         if (dList.length) {
           ctx.fillStyle = blinkM ? WARN : '#ffffff';

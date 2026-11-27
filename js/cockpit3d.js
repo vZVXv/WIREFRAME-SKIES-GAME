@@ -1323,6 +1323,48 @@ Object.assign(GAME, {
         const railX = tipX + s * 0.06;
         seg(railX, -0.70, S.tipZ + 0.55, railX, -0.71, S.tipZ - 1.35, cTrim, 0.46, 1.35);
       }
+      // Visible live underwing stores on this wing when glancing left/right from 3D cockpit!
+      if (loadArr && ac.hardpoints) {
+        const wGeo = ac.wingGeo || WING_GEO.f16;
+        const wSpanG = Math.max(0.2, wGeo.tX - wGeo.rX);
+        const cdMulC = this.getTuningBonuses(ac).weapCdMul;
+        for (let hi = 0; hi < ac.slots; hi++) {
+          const hp = ac.hardpoints[hi], wid = loadArr[hi];
+          if (!hp || !wid || (hp.name && hp.name.includes('ОТСЕК'))) continue;
+          if (hp.m[0] * s <= 0.15) continue;
+          const wObj = WEAPON_BY_ID[wid], gSt = STORE_GLYPHS[wid];
+          if (!wObj || !gSt) continue;
+          const spanF = clamp((Math.abs(hp.m[0]) - wGeo.rX) / wSpanG, 0.18, 0.90);
+          const wx = lerp(wRootF[0], tipX, spanF);
+          const wy = lerp(wRootF[1], -0.70, spanF);
+          const wz = lerp(S.leadZ, S.tipZ, spanF) - 0.55;
+          // Pylon blade hanging down from cockpit wing underside
+          seg(wx, wy, wz + 0.35, wx, wy - 0.24, wz + 0.35, cFrame, 0.52, 1.2);
+          seg(wx, wy, wz - 0.35, wx, wy - 0.24, wz - 0.35, cFrame, 0.52, 1.2);
+          seg(wx, wy - 0.24, wz + 0.42, wx, wy - 0.24, wz - 0.42, cTrim, 0.56, 1.25);
+
+          const isPermC = wid === 'tls';
+          const fixedG = wid === 'rktl' ? STORE_GLYPHS.rktl_pod : wid === 'mk82' ? STORE_GLYPHS.mk82_rack : wid === 'aam4' ? STORE_GLYPHS.aam4_rack : null;
+          toWorld(wx, wy - 0.36, wz, _gmP);
+          if (fixedG) {
+            drawGlyphProgress(fixedG, _gmP, _gmR, _gmUp, p.dir, 1.55, wid === 'rktl' ? cAmber : cTrim, 0.76, 1.2, 1);
+          }
+          const cdVal = isPermC ? 0 : Math.max(this.slotCd[hi] || 0, this.slotVisCd[hi] || 0);
+          const maxCd = this.slotCd[hi] > 0 ? Math.max(0.1, wObj.cd * cdMulC) : 0.65;
+          let frac = 1.0;
+          if (cdVal > 0) {
+            const raw = clamp(1 - cdVal / maxCd, 0, 1);
+            frac = raw < 0.14 ? 0 : (raw - 0.14) / 0.86;
+          }
+          if (frac > 0.001) {
+            storeColor(wid, _stCol);
+            if (isPermC && (this.slotCd[hi] || 0) > 0 && !(this.laserT > 0 && hi === this.tlsSlot)) _stCol.lerp(cFrame, 0.35);
+            else if (frac < 0.999) _stCol.lerp(cHud, 0.55 * (1 - frac));
+            const drewTip = drawGlyphProgress(gSt, _gmP, _gmR, _gmUp, p.dir, 1.55, _stCol, frac < 0.999 ? (0.38 + frac * 0.48) : 0.84, 1.25, frac, _gmT);
+            if (drewTip) GLOW.dot(_gmT, 0.75, PAL.white, 0.92);
+          }
+        }
+      }
       if (S.canards) {
         const cDefl = clamp(this.qRate * 0.11, -0.20, 0.20);
         seg(cBw[0], cBw[1], 1.30, cxHull + s * 2.38, -0.54 + cDefl, 0.62, cFrame, 0.48, 1.4);
@@ -1444,6 +1486,184 @@ Object.assign(GAME, {
           const z1 = rz + (_gmR.z * Math.cos(a1) + _gmUp.z * Math.sin(a1)) * rr;
           LINES.add(x0, y0, z0, x1, y1, z1, isAB && m === 1 ? PAL.white : exCol, ra, ra, 1.0);
         }
+      }
+    }
+  },
+
+  /* ---- 3D Hardpoint World Coordinates, Exact Store Scale & Live Underwing / Stealth-Bay Weapon Stores ---- */
+  getHardpointScale(ac, slotIdx) {
+    const a = ac || this.aircraft;
+    const hps = a.hardpoints || [];
+    const hp = hps[slotIdx] || hps[0] || { m: [0, -0.3], name: '' };
+    const isBay = !!(hp.name && hp.name.includes('ОТСЕК'));
+    return 2.2 * (isBay ? 0.76 : 0.96);
+  },
+
+  getHardpointWorldPos(p, ac, slotIdx, out, subOffX, subOffY) {
+    const a = ac || this.aircraft;
+    const hps = a.hardpoints || [];
+    const hp = hps[slotIdx] || hps[0] || { m: [0, -0.3], name: '' };
+    const sc = 2.2;
+    const isBay = !!(hp.name && hp.name.includes('ОТСЕК'));
+    const isCenter = !isBay && Math.abs(hp.m[0]) < 0.08;
+    const yLocal = isBay ? -0.26 : isCenter ? -0.40 : -0.30;
+    _gmR.crossVectors(p.dir, p.up);
+    if (_gmR.lengthSq() < 1e-4) _gmR.set(1, 0, 0); else _gmR.normalize();
+    _gmUp.crossVectors(_gmR, p.dir).normalize();
+    const lx = hp.m[0] * sc + (subOffX || 0);
+    const ly = yLocal * sc + (subOffY || 0);
+    const lz = hp.m[1] * sc;
+    return out.set(
+      p.pos.x + _gmR.x * lx + _gmUp.x * ly + p.dir.x * lz,
+      p.pos.y + _gmR.y * lx + _gmUp.y * ly + p.dir.y * lz,
+      p.pos.z + _gmR.z * lx + _gmUp.z * ly + p.dir.z * lz
+    );
+  },
+
+  drawHardpoints3D(p, ac, opts) {
+    const a = ac || this.aircraft;
+    if (!a || !a.hardpoints || !a.slots) return;
+    const o = opts || {};
+    const isPlayer = !!o.isPlayer;
+    const loadout = this.getLoadoutFor(a);
+    if (!loadout || !loadout.length) return;
+    const sc = 2.2;
+
+    _gmR.crossVectors(p.dir, p.up);
+    if (_gmR.lengthSq() < 1e-4) _gmR.set(1, 0, 0); else _gmR.normalize();
+    _gmUp.crossVectors(_gmR, p.dir).normalize();
+    const R = _gmR, U = _gmUp, F = p.dir;
+
+    const cdMul = isPlayer ? this.getTuningBonuses(a).weapCdMul : 1;
+    const pt = (lx, ly, lz, out) => out.set(
+      p.pos.x + R.x * lx + U.x * ly + F.x * lz,
+      p.pos.y + R.y * lx + U.y * ly + F.y * lz,
+      p.pos.z + R.z * lx + U.z * ly + F.z * lz
+    );
+
+    for (let i = 0; i < a.slots; i++) {
+      const hp = a.hardpoints[i];
+      const wid = loadout[i];
+      if (!hp || !wid) continue;
+      const w = WEAPON_BY_ID[wid];
+      const g = STORE_GLYPHS[wid];
+      if (!w || !g) continue;
+
+      const isBay = !!(hp.name && hp.name.includes('ОТСЕК'));
+      const isCenter = !isBay && Math.abs(hp.m[0]) < 0.08;
+      const isAct = isPlayer && this.state === 'play' && i === this.activeSlot;
+      const isPermanent = wid === 'tls'; // Laser pod is never expended and NEVER vanishes/redraws!
+      const isLaserFiring = isPermanent && isPlayer && this.laserT > 0 && i === this.tlsSlot;
+
+      // Determine vanish & progressive CAD redraw fraction ONLY for expendable ordnance (not TLS!)
+      let frac = 1.0, reloading = false, flash = 0, cooling = false, coolFrac = 1;
+      if (isPlayer && this.state === 'play') {
+        const realCd = this.slotCd[i] || 0;
+        const visCd  = this.slotVisCd[i] || 0;
+        if (isPermanent) {
+          if (realCd > 0) {
+            cooling = true;
+            coolFrac = clamp(1 - realCd / Math.max(0.1, w.cd * cdMul), 0, 1);
+          }
+          flash = this.slotFlash[i] || 0;
+        } else {
+          if (realCd > 0) {
+            reloading = true;
+            const maxCd = Math.max(0.1, w.cd * cdMul);
+            const raw = clamp(1 - realCd / maxCd, 0, 1);
+            frac = raw < 0.14 ? 0 : clamp((raw - 0.14) / 0.86, 0, 1);
+          } else if (visCd > 0) {
+            reloading = true;
+            const raw = clamp(1 - visCd / 0.65, 0, 1);
+            frac = raw < 0.16 ? 0 : clamp((raw - 0.16) / 0.84, 0, 1);
+          }
+          flash = this.slotFlash[i] || 0;
+        }
+      }
+
+      const mx = hp.m[0] * sc;
+      const mz = hp.m[1] * sc;
+      const topY = (isBay ? -0.10 : isCenter ? -0.15 : -0.02) * sc;
+      const railY = (isBay ? -0.20 : isCenter ? -0.32 : -0.22) * sc;
+      const storeY = (isBay ? -0.26 : isCenter ? -0.40 : -0.30) * sc;
+      const stScale = sc * (isBay ? 0.76 : 0.96);
+
+      // 1. Pylon strut (external wing/center) OR recessed stealth weapon bay with hinged doors
+      const rackCol = isAct ? PAL.hud : PAL.friend;
+      const rackA = isAct ? 0.74 : 0.46;
+      if (isBay) {
+        const bw = 0.24 * sc, bl = 0.42 * sc;
+        const doorOpen = (isAct || reloading || isLaserFiring || flash > 0) ? 1.0 : 0.48;
+        const doorDrop = (0.06 + doorOpen * 0.16) * sc;
+        const doorOut  = (0.04 + doorOpen * 0.08) * sc;
+        pt(mx - bw, topY, mz + bl, _gmP); pt(mx + bw, topY, mz + bl, _gmT);
+        LINES.add(_gmP.x, _gmP.y, _gmP.z, _gmT.x, _gmT.y, _gmT.z, rackCol, rackA, rackA, 1.05);
+        pt(mx - bw, topY, mz - bl, _gmP); pt(mx + bw, topY, mz - bl, _gmT);
+        LINES.add(_gmP.x, _gmP.y, _gmP.z, _gmT.x, _gmT.y, _gmT.z, rackCol, rackA, rackA, 1.05);
+        for (const s of [-1, 1]) {
+          const hx = mx + s * bw, ex = mx + s * (bw + doorOut), ey = topY - doorDrop;
+          pt(hx, topY, mz + bl, _gmP); pt(hx, topY, mz - bl, _gmT);
+          LINES.add(_gmP.x, _gmP.y, _gmP.z, _gmT.x, _gmT.y, _gmT.z, rackCol, rackA, rackA, 1.1);
+          pt(ex, ey, mz + bl, _gmP); pt(ex, ey, mz - bl, _gmT);
+          LINES.add(_gmP.x, _gmP.y, _gmP.z, _gmT.x, _gmT.y, _gmT.z, rackCol, rackA * 0.9, rackA * 0.9, 1.05);
+          pt(hx, topY, mz + bl, _gmP); pt(ex, ey, mz + bl, _gmT);
+          LINES.add(_gmP.x, _gmP.y, _gmP.z, _gmT.x, _gmT.y, _gmT.z, rackCol, rackA * 0.8, rackA * 0.8, 1.0);
+          pt(hx, topY, mz - bl, _gmP); pt(ex, ey, mz - bl, _gmT);
+          LINES.add(_gmP.x, _gmP.y, _gmP.z, _gmT.x, _gmT.y, _gmT.z, rackCol, rackA * 0.8, rackA * 0.8, 1.0);
+        }
+      } else {
+        const pl = 0.28 * sc;
+        pt(mx, topY, mz + pl * 0.9, _gmP); pt(mx, railY, mz + pl * 0.65, _gmT);
+        LINES.add(_gmP.x, _gmP.y, _gmP.z, _gmT.x, _gmT.y, _gmT.z, rackCol, rackA, rackA, 1.15);
+        pt(mx, topY, mz - pl * 0.9, _gmP); pt(mx, railY, mz - pl * 0.85, _gmT);
+        LINES.add(_gmP.x, _gmP.y, _gmP.z, _gmT.x, _gmT.y, _gmT.z, rackCol, rackA, rackA, 1.15);
+        pt(mx, railY, mz + pl, _gmP); pt(mx, railY, mz - pl, _gmT);
+        LINES.add(_gmP.x, _gmP.y, _gmP.z, _gmT.x, _gmT.y, _gmT.z, rackCol, rackA * 1.15, rackA * 1.15, 1.25);
+      }
+
+      // 2. Fixed reusable hardware attached to pylon (RKTL cylindrical tube pod, MK-82 twin rack, 4AAM quad rack)
+      pt(mx, storeY, mz, _gmP);
+      const fixedG = wid === 'rktl' ? STORE_GLYPHS.rktl_pod : wid === 'mk82' ? STORE_GLYPHS.mk82_rack : wid === 'aam4' ? STORE_GLYPHS.aam4_rack : null;
+      if (fixedG) {
+        if (wid === 'rktl') storeColor('rktl', _stCol); else _stCol.copy(rackCol);
+        drawGlyphProgress(fixedG, _gmP, R, U, F, stScale, _stCol, isAct ? 0.90 : 0.72, 1.25, 1);
+      }
+
+      // 3. Actual 3D Weapon Model hanging on pylon / inside bay
+      if (frac <= 0.001) continue;
+
+      storeColor(wid, _stCol);
+      if (isLaserFiring) {
+        _stCol.lerp(PAL.white, 0.35 + Math.sin(T * 48) * 0.15);
+      } else if (cooling) {
+        // TLS pod stays 100% solid while recharging capacitor — only subtle cooling tint
+        _stCol.lerp(PAL.friend, 0.32 * (1 - coolFrac));
+      } else if (reloading) {
+        _stCol.lerp(PAL.hud, 0.55 * (1 - frac));
+      } else if (flash > 0) {
+        _stCol.lerp(PAL.white, clamp(flash / 0.42, 0, 1) * 0.85);
+      } else if (isAct) {
+        _stCol.lerp(PAL.white, 0.20);
+      }
+
+      const stAlpha = reloading
+        ? (0.36 + frac * 0.54)
+        : cooling
+          ? (0.68 + coolFrac * 0.24)
+          : (isAct ? 0.98 : (isPlayer ? 0.84 : 0.72));
+      const stWidth = reloading ? 1.25 : (isAct || isLaserFiring ? 1.55 : 1.30);
+
+      const drewTip = drawGlyphProgress(g, _gmP, R, U, F, stScale, _stCol, stAlpha, stWidth, frac, _gmT);
+      if (drewTip) {
+        GLOW.dot(_gmT, 0.95, PAL.white, 0.95);
+      } else if (isLaserFiring) {
+        pt(mx, storeY - 0.02 * stScale, mz + 0.34 * stScale, _gmT);
+        GLOW.dot(_gmT, 2.4, PAL.white, 0.98);
+      } else if (cooling) {
+        pt(mx, storeY - 0.02 * stScale, mz + 0.34 * stScale, _gmT);
+        GLOW.dot(_gmT, 0.55 + coolFrac * 0.55, PAL.ally, 0.35 + coolFrac * 0.45);
+      } else if (flash > 0) {
+        GLOW.dot(_gmP, 1.65 * (flash / 0.42), PAL.white, clamp(flash / 0.42, 0, 1) * 0.85);
       }
     }
   },

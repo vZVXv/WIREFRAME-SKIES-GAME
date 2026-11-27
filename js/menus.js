@@ -1078,7 +1078,7 @@ Object.assign(HUD, {
 
         <div class="cred-foot">
           <span>WIREFRAME SKIES · ЭСКАДРИЛЬЯ «СТРАЙДЕР»</span>
-          <b>${window.GAME_VERSION || 'BETA v2.5.4 · СБОРКА 113'}</b>
+          <b>${window.GAME_VERSION || 'BETA v3.0.0 · СБОРКА 130'}</b>
         </div>
       </div>
     `;

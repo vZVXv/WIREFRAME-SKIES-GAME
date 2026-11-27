@@ -83,6 +83,7 @@ Object.assign(HUD, {
           <button class="dbg-wx-btn" data-wx="0.68">ДОЖДЬ</button>
           <button class="dbg-wx-btn" data-wx="0.94">ШТОРМ</button>
           <button class="dbg-wx-btn gold" id="dbgLightning">⚡ УДАР МОЛНИИ</button>
+          <button class="dbg-wx-btn" id="dbgCelestial">☾ СВЕТИЛО: АВТО</button>
         </div>
 
         <div class="ctrl-sec dbg-spawn-head">
@@ -113,7 +114,7 @@ Object.assign(HUD, {
       god: q('dbgGod'), noCd: q('dbgNoCd'), ranges: q('dbgRanges'), chunks: q('dbgChunks'), heal: q('dbgHeal'), dmgSys: q('dbgDmgSys'), tailTest: q('dbgTailTest'), allies: q('dbgAllies'),
       boostAlt: q('dbgBoostAlt'), clearSpin: q('dbgClearSpin'), boomAll: q('dbgBoomAll'), clearAll: q('dbgClearAll'),
       testUnlock: q('dbgTestUnlock'), xp100: q('dbgXp100'), xp500: q('dbgXp500'), lvlUp: q('dbgLvlUp'), sp5: q('dbgSp5'), resetProf: q('dbgResetProf'), exitTemp: q('dbgExitTemp'),
-      lightning: q('dbgLightning'), aceChk: q('dbgAceChk'),
+      lightning: q('dbgLightning'), celestial: q('dbgCelestial'), aceChk: q('dbgAceChk'),
       cntBtns: Array.from(modal.querySelectorAll('.dbg-cnt-btn')),
       wxBtns: Array.from(modal.querySelectorAll('.dbg-wx-btn[data-wx]')),
       spawnBtns: Array.from(modal.querySelectorAll('.dbg-spawn-btn'))
@@ -165,7 +166,7 @@ Object.assign(HUD, {
     this.dbg.boostAlt.onclick = () => {
       SFX.click();
       const p0 = SQUAD.planes[0];
-      p0.pos.y = Math.min(CEIL - 30, p0.pos.y + 100);
+      p0.pos.y = Math.min(CEIL - 10, p0.pos.y + 100);
       p0.speed = Math.max(p0.speed, 38);
       p0.vel.copy(p0.dir).multiplyScalar(p0.speed);
       ROUTE.syncToPlane(p0);
@@ -220,6 +221,14 @@ Object.assign(HUD, {
       SFX.thunder(0.95);
       note('⚡ РАЗРЯД МОЛНИИ ЗАПУЩЕН');
     };
+    if (this.dbg.celestial) {
+      this.dbg.celestial.onclick = () => {
+        SFX.click();
+        const m = ATMOS.cycleCelestialMode();
+        this.syncDebugUI();
+        note(m === 'moon' ? '☾ СВЕТИЛО: ЛУНА' : m === 'sun' ? '☀ СВЕТИЛО: СОЛНЦЕ' : '☾ СВЕТИЛО: АВТО (ПО ТЕМЕ)');
+      };
+    }
 
     for (const b of this.dbg.spawnBtns) {
       b.onclick = () => {
@@ -400,6 +409,11 @@ Object.assign(HUD, {
       const isAuto = b.dataset.wx === 'auto';
       const on = isAuto ? (ATMOS.wxOverride == null) : (ATMOS.wxOverride != null && Math.abs(ATMOS.wxOverride - parseFloat(b.dataset.wx)) < 0.05);
       b.classList.toggle('active', on);
+    }
+    if (this.dbg.celestial) {
+      const cm = ATMOS.celestialMode || 'auto';
+      this.dbg.celestial.textContent = cm === 'moon' ? '☾ СВЕТИЛО: ЛУНА' : cm === 'sun' ? '☀ СВЕТИЛО: СОЛНЦЕ' : '☾ СВЕТИЛО: АВТО';
+      this.dbg.celestial.classList.toggle('active', cm !== 'auto');
     }
   }
 });

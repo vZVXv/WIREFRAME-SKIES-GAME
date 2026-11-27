@@ -81,11 +81,11 @@ function init() {
   scene = new THREE.Scene(); scene.background = PAL.bg.clone();
   camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.25, 6000);
   TERRAIN.build(scene);
-  LINES.build(scene); GLOW.build(scene); BURSTS.build(); MISSILES.build(); TRACERS.build(); FLARES.build(); BOSSES.build();
+  LINES.build(scene); GLOW.build(scene); BURSTS.build(); MISSILES.build(); TRACERS.build(); FLARES.build(); DEBRIS.build(); BOSSES.build();
   ROUTE.heading = ROUTE.tgtHeading = rand(0, TAU); ROUTE.update(0);
   SQUAD.build(scene);
   GAME.init();
-  for (const sys of [ROUTE, SQUAD, ENEMIES, ALLIES, BOSSES, MISSILES, TRACERS, FLARES, GLOW, BURSTS, CAM, GAME]) WORLD.onShift((dx, dz) => sys.shift(dx, dz));
+  for (const sys of [ROUTE, SQUAD, ENEMIES, ALLIES, BOSSES, MISSILES, TRACERS, FLARES, DEBRIS, GLOW, BURSTS, CAM, GAME]) WORLD.onShift((dx, dz) => sys.shift(dx, dz));
   CAM.nextShot();
   ready = true;
   window.addEventListener('resize', resize);
@@ -120,6 +120,7 @@ function step(dt) {
   MISSILES.update(dt);
   TRACERS.update(dt);
   FLARES.update(dt);
+  DEBRIS.update(dt);
   GLOW.update(dt);
   BURSTS.update(dt);
   GAME.update(dt);
@@ -131,7 +132,7 @@ function step(dt) {
 function draw() {
   LINES.begin(); GLOW.begin();
   SQUAD.draw(); ALLIES.draw(); ENEMIES.draw(); BOSSES.draw(); MISSILES.draw();
-  TRACERS.draw(); FLARES.draw(); BURSTS.draw(); GAME.draw(); GLOW.drawParts();
+  TRACERS.draw(); FLARES.draw(); DEBRIS.draw(); BURSTS.draw(); GAME.draw(); GLOW.drawParts();
   const c = renderer.domElement;
   LINES.end(c.width, c.height, renderer.getPixelRatio()); GLOW.end(camera, c.height);
   TERRAIN.update(camera, CAM.focus);

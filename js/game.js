@@ -17,6 +17,8 @@ const GAME = {
   loadouts: {},
   tuning: {},
   slotCd: [0, 0, 0, 0, 0],
+  slotFlash: [0, 0, 0, 0, 0],
+  slotVisCd: [0, 0, 0, 0, 0],
   activeSlot: 0, // 0 .. aircraft.slots - 1 (keys 1..5)
   get aircraft() { return AIRCRAFT[this.acIdx]; },
   getLoadoutFor(ac) {
@@ -141,7 +143,7 @@ const GAME = {
   getMaxSpeedKmh(ac, tb) {
     const a = ac || this.aircraft;
     const b = tb || { thrustMul: 1, topSpdMul: 1 };
-    const rho = Math.exp(-100 / 680); // standard 1000 m combat altitude
+    const rho = Math.exp(-100 / 960); // standard 1000 m combat altitude
     const effTop = a.topSpd * (b.topSpdMul || 1);
     const cd = 8.2 / Math.max(0.75, effTop * effTop * 0.92);
     const thrustAcc = (15.4 + 16.8) * a.thrust * (b.thrustMul || 1) * (0.38 + 0.62 * rho);
@@ -152,7 +154,7 @@ const GAME = {
   inSpin: false, spinDir: 1, spinEnergy: 0, spinGrace: 0, spinAlarmT: 0,
 
   // Active TLS laser & RKTL staggered salvo runtime state
-  laserT: 0, laserHitAcc: 0, rktQueue: 0, rktAcc: 0,
+  laserT: 0, laserHitAcc: 0, tlsSlot: -1, rktQueue: 0, rktAcc: 0, rktSlot: -1,
   vortex: [[], []],
 
   // Input & weapons
@@ -168,6 +170,7 @@ const GAME = {
   gBlackout: 0, gRedout: 0, glocT: 0, gDazeT: 0, glocRed: false, glocHiSpd: false, gHeartT: 0, gStrainT: 0,
   sysDmg: { wing: 0, wingSide: 1, engine: 0, hud: 0 },
   sputterT: 0, dmgSmokeT: 0, wingSmokeT: 0, hudGlitchT: 0, hudGlitchAmt: 0,
+  altStarve: 0, altFlameout: 0, altSputterT: 0, altEngineOff: false, wasHighAlt: false, thrEffMul: 1,
   freeLook: false, freeYaw: 0, freePitch: 0, freeZoom: 1.0, freeLastCX: null, freeLastCY: null, padlock: false,
   headX: 0, headY: 0, headZ: 0, recoilZ: 0, tailThreat: 0, tailHunterName: '',
   cockpitRadar:     { valid: false, tl: new V3(), tr: new V3(), bl: new V3(), br: new V3() },
@@ -187,7 +190,7 @@ const GAME = {
     this.maxHp = this.hp = Math.round(this.aircraft.hp * this.getTuningBonuses().hpMul);
     this.flareCharges = this.getTuningBonuses().flareMax;
     for (let i = 0; i < 90; i++) this.bullets.push({ on: false, p: new V3(), prev: new V3(), v: new V3(), life: 0, dmg: 0.35 });
-    for (let i = 0; i < 40; i++) this.bombs.push({ on: false, p: new V3(), v: new V3(), life: 0, radius: 26, dmg: 2, cluster: 0, isSub: false, isFaeb: false });
+    for (let i = 0; i < 40; i++) this.bombs.push({ on: false, p: new V3(), v: new V3(), life: 0, radius: 26, dmg: 2, cluster: 0, isSub: false, isFaeb: false, wid: 'mk82', scale: 2.1 });
     this.vortex = [[], []];
 
     const origDamage = ENEMIES.damage.bind(ENEMIES);
@@ -572,7 +575,7 @@ const GAME = {
     if (this.state === 'play' && this.alive) this.hp = Math.max(1, Math.round((this.hp / prevMax) * this.maxHp));
     else this.hp = this.maxHp;
     this.activeSlot = clamp(this.activeSlot, 0, this.aircraft.slots - 1);
-    this.slotCd = [0, 0, 0, 0, 0];
+    this.slotCd = [0, 0, 0, 0, 0]; this.slotFlash = [0, 0, 0, 0, 0]; this.slotVisCd = [0, 0, 0, 0, 0];
     this.flareCharges = this.getTuningBonuses().flareMax; this.flareCd = 0; this.flareGap = 0;
     this.lockProgress = 0; this.locked = false; this.wasLocked = false;
     if (typeof HUD !== 'undefined' && HUD.hangarSlot >= this.aircraft.slots) HUD.hangarSlot = 0;
@@ -587,7 +590,7 @@ const GAME = {
     const ac = this.aircraft;
     if (slotIdx < 0 || slotIdx >= ac.slots || !WEAPON_BY_ID[weaponId] || !ac.allowed.includes(weaponId) || !PROGRESSION.isWeapUnlocked(weaponId)) return;
     this.loadout[slotIdx] = weaponId;
-    this.slotCd[slotIdx] = 0;
+    this.slotCd[slotIdx] = 0; this.slotFlash[slotIdx] = 0; this.slotVisCd[slotIdx] = 0;
     this.lockProgress = 0; this.locked = false; this.wasLocked = false;
     this.saveHangarPrefs();
     HUD.updateBadges();
@@ -890,8 +893,8 @@ const GAME = {
     this.stalling = false; this.buffet = 0;
     this.inSpin = false; this.spinEnergy = 0; this.spinGrace = 1.5; this.spinAlarmT = 0;
     this.activeSlot = clamp(this.activeSlot, 0, this.aircraft.slots - 1);
-    this.slotCd = [0, 0, 0, 0, 0]; this.fireGap = 0; this.flareCd = 0; this.flareGap = 0; this.flareCharges = this.getTuningBonuses().flareMax; this.gunCd = 0;
-    this.laserT = 0; this.rktQueue = 0; this.rktAcc = 0;
+    this.slotCd = [0, 0, 0, 0, 0]; this.slotFlash = [0, 0, 0, 0, 0]; this.slotVisCd = [0, 0, 0, 0, 0]; this.fireGap = 0; this.flareCd = 0; this.flareGap = 0; this.flareCharges = this.getTuningBonuses().flareMax; this.gunCd = 0;
+    this.laserT = 0; this.tlsSlot = -1; this.rktQueue = 0; this.rktAcc = 0; this.rktSlot = -1;
     this.lastBomb = null; this.lastBombWasOn = false;
     this.lastMissile = null; this.lastMissileWasOn = false;
     this.weapToast = ''; this.weapToastT = 0;
@@ -904,6 +907,7 @@ const GAME = {
     this.gBlackout = 0; this.gRedout = 0; this.glocT = 0; this.gDazeT = 0; this.glocRed = false; this.glocHiSpd = false; this.gHeartT = 0; this.gStrainT = 0;
     this.sysDmg = { wing: 0, wingSide: 1, engine: 0, hud: 0 };
     this.sputterT = 0; this.dmgSmokeT = 0; this.wingSmokeT = 0; this.hudGlitchT = 0; this.hudGlitchAmt = 0;
+    this.altStarve = 0; this.altFlameout = 0; this.altSputterT = 0; this.altEngineOff = false; this.wasHighAlt = false; this.thrEffMul = 1;
     this.freeLook = false; this.freeYaw = 0; this.freePitch = 0; this.freeLastCX = null; this.freeLastCY = null; this.padlock = false;
     this.headX = 0; this.headY = 0; this.headZ = 0; this.recoilZ = 0; this.tailThreat = 0; this.tailHunterName = '';
     this.cockpitRadar.valid = false; this.cockpitRwrMfd.valid = false;
@@ -924,6 +928,7 @@ const GAME = {
       for (const b of BURSTS.pool) b.t = b.life;
       for (const q of GLOW.parts) q.age = q.life;
       for (const f of FLARES.pool) f.on = false;
+      if (typeof DEBRIS !== 'undefined') DEBRIS.clear();
       ATMOS.flash = 0;
       for (const b of ATMOS.bolts) b.on = false;
       ATMOS.clearWakes();
@@ -1393,7 +1398,7 @@ const GAME = {
     if (spd < 1) { p.vel.copy(p.dir).multiplyScalar(AERO_CRUISE); spd = AERO_CRUISE; }
     _gmV.copy(p.vel).divideScalar(spd);
 
-    const rho = Math.exp(-Math.max(0, p.pos.y) / 680);
+    const rho = Math.exp(-Math.max(0, p.pos.y) / 960);
     const q = (spd * spd) / (AERO_CRUISE * AERO_CRUISE) * rho;
 
     let vFwd = p.vel.dot(p.dir);
@@ -1743,12 +1748,69 @@ const GAME = {
     const liftAcc = q * cl * AERO_G * (1 - wingDmg * 0.08);
     const sideAcc = -q * (this.inSpin ? 4.5 : 10.5) * betaRad * AERO_G;
 
+    // High-altitude thin-air engine physics: >6000 m sputter & thrust drop, >8000 m full engine flameout (ballistic inertia only!)
+    const thinAlt = typeof ALT_THIN !== 'undefined' ? ALT_THIN : 600;
+    const cutAlt  = typeof ALT_CUTOFF !== 'undefined' ? ALT_CUTOFF : 800;
+    const starve  = p.pos.y > thinAlt ? clamp((p.pos.y - thinAlt) / Math.max(1, cutAlt - thinAlt), 0, 1) : 0;
+    this.altStarve = starve;
+
+    if (p.pos.y >= cutAlt) {
+      if (!this.altEngineOff) {
+        this.altEngineOff = true;
+        this.wasHighAlt = true;
+        this.altFlameout = 1.0;
+        this.shake = Math.min(1.3, this.shake + 0.34);
+        SFX.engineFlameout();
+        this.pushFeed('⚠ ВЫСОТА >8000 М — ДВИГАТЕЛЬ ВЫКЛЮЧЕН! ПОЛЁТ ПО ИНЕРЦИИ', 'boss');
+      }
+    } else if (this.altEngineOff && p.pos.y < cutAlt - 10) {
+      // Relight once descending cleanly back below ~7900 m
+      this.altEngineOff = false;
+      this.altFlameout = 0.35;
+      this.altSputterT = rand(0.55, 1.0);
+      SFX.afterburnerIgnite();
+      this.pushFeed('✓ НИЖЕ 8000 М — ПОВТОРНЫЙ ЗАПУСК ДВИГАТЕЛЯ', 'ally');
+    }
+
+    if (this.altEngineOff) {
+      this.altFlameout = 1.0;
+    } else if (starve > 0.01) {
+      if (!this.wasHighAlt) {
+        this.wasHighAlt = true;
+        this.altSputterT = rand(0.35, 0.75);
+        this.pushFeed('⚠ ВЫСОТА >6000 М: РАЗРЕЖЁННЫЙ ВОЗДУХ — ДВИГАТЕЛЬ ГЛОХНЕТ!', 'boss');
+      }
+      this.altFlameout = Math.max(0, this.altFlameout - dt * 1.85);
+      this.altSputterT -= dt;
+      if (this.altSputterT <= 0) {
+        this.altSputterT = lerp(rand(1.45, 2.55), rand(0.36, 0.88), starve);
+        this.altFlameout = clamp(0.45 + starve * 0.55, 0.45, 1.0);
+        this.shake = Math.min(1.2, this.shake + 0.12 + starve * 0.24);
+        SFX.engineSputter();
+        const sideN = ac.engines === 1 ? 0 : (Math.random() < 0.5 ? -1 : 1);
+        _gmP.copy(p.pos).addScaledVector(p.dir, -(ac.nozzleZ || 2.7)).addScaledVector(_gmR, (ac.nozzleX || 0.48) * sideN);
+        GLOW.spawn(_gmP, {
+          c: Math.random() < 0.5 ? PAL.flare : PAL.warn,
+          s: 1.5 + starve * 1.6, life: 0.32,
+          v: _gmV.copy(p.dir).multiplyScalar(-16).add(_gmT.set(rand(-2.5, 2.5), rand(-2.5, 2.5), rand(-2.5, 2.5)))
+        });
+      }
+    } else {
+      if (this.wasHighAlt && p.pos.y < thinAlt - 18) {
+        this.wasHighAlt = false;
+        this.pushFeed('✓ НИЖЕ 6000 М — РАБОТА ДВИГАТЕЛЯ СТАБИЛИЗИРОВАНА', 'ally');
+      }
+      this.altFlameout = Math.max(0, this.altFlameout - dt * 3.5);
+    }
+    const altThrMul = this.altEngineOff ? 0 : (starve > 0 ? clamp((1 - starve * 0.72) * (1 - this.altFlameout * 0.72), 0.08, 1) : 1);
+    this.thrEffMul = altThrMul;
+
     const engDmg = this.sysDmg.engine * tb.sysDmgMul;
-    const engMul = (1 - engDmg * 0.28) * tb.thrustMul;
+    const engMul = (1 - engDmg * 0.28) * tb.thrustMul * altThrMul;
     const effTop = ac.topSpd * tb.topSpdMul;
     const tMil = Math.min(1, this.thrActual) * (15.4 * ac.thrust * engMul);
     const tAb  = Math.max(0, this.thrActual - 1) / 0.35 * (16.8 * ac.thrust * engMul);
-    const thrustAcc = (tMil + tAb) * (0.38 + 0.62 * rho);
+    const thrustAcc = this.altEngineOff ? 0 : (tMil + tAb) * (0.38 + 0.62 * rho);
     const baseCd = 8.2 / Math.max(0.75, effTop * effTop * 0.92);
     const dragAcc = q * (baseCd + (this.inSpin ? 14.0 : 0) + (this.airbrake ? 19.0 : 0) + wingDmg * 1.4 + 128.0 * aoaRad * aoaRad + 45.0 * betaRad * betaRad);
 
@@ -1946,7 +2008,7 @@ const GAME = {
     }
   },
 
-  spawnBomb(pos, vel, w, isSub) {
+  spawnBomb(pos, vel, w, isSub, scale) {
     const b = this.bombs.find(x => !x.on);
     if (!b) return null;
     b.on = true; b.p.copy(pos); b.v.copy(vel);
@@ -1956,6 +2018,8 @@ const GAME = {
     b.cluster = isSub ? 0 : (w.cluster || 0);
     b.isSub = !!isSub;
     b.isFaeb = !isSub && w.id === 'faeb';
+    b.wid = isSub ? 'cbu_sub' : (w.id || 'mk82');
+    b.scale = isSub ? 1.55 : (scale || 2.1);
     return b;
   },
 
@@ -1975,15 +2039,16 @@ const GAME = {
     }
     if (this.slotCd[slotIdx] > 0) return false;
 
-    const p = SQUAD.planes[0];
-    _gmR.crossVectors(p.dir, p.up).normalize();
+    const p = SQUAD.planes[0], ac = this.aircraft;
+    const stScale = this.getHardpointScale(ac, slotIdx);
     const cnt = w.count || 1;
     let tracked = null;
     for (let i = 0; i < cnt; i++) {
-      const side = cnt === 1 ? 0 : (i === 0 ? -1.4 : 1.4);
-      _gmP.copy(p.pos).addScaledVector(_gmR, side).addScaledVector(p.up, -1.1);
+      const subOffX = cnt === 1 ? 0 : (i === 0 ? -0.14 : 0.14) * stScale;
+      const subOffY = cnt === 1 ? 0 : -0.04 * stScale;
+      this.getHardpointWorldPos(p, ac, slotIdx, _gmP, subOffX, subOffY);
       _gmV.copy(p.vel).addScaledVector(p.up, -2.5);
-      const b = this.spawnBomb(_gmP, _gmV, w, false);
+      const b = this.spawnBomb(_gmP, _gmV, w, false, stScale);
       if (b && !tracked) tracked = b;
     }
     if (tracked) {
@@ -1992,6 +2057,8 @@ const GAME = {
       this.lastBombWasOn = true;
     }
     this.slotCd[slotIdx] = this.noCooldown ? 0 : w.cd * this.getTuningBonuses().weapCdMul;
+    this.slotVisCd[slotIdx] = this.noCooldown ? 0.65 : 0;
+    this.slotFlash[slotIdx] = 0;
     this.fireGap = this.noCooldown ? 0.10 : 0.20;
     SFX.bomb();
     this.pushFeed(`СБРОС: ${w.name}${cnt > 1 ? ' (x' + cnt + ')' : ''}`, 'ally');
@@ -2045,14 +2112,17 @@ const GAME = {
       if (!targets.length) return;
 
       let fired = 0, trackedM = null;
-      const col = w.splash > 0 ? PAL.flare : PAL.missile;
+      const stScale = this.getHardpointScale(this.aircraft, slotIdx);
+      const col = storeColor(w.id, new THREE.Color());
+      const aam4Pts = [[-0.12, 0.04], [0.12, 0.04], [-0.09, -0.11], [0.09, -0.11]];
       for (let i = 0; i < targets.length; i++) {
         const t = targets[i];
-        this.mslSide = -this.mslSide;
-        const sideOff = salvo > 1 ? ((i % 2 === 0 ? -1 : 1) * (1.2 + Math.floor(i / 2) * 0.9)) : (this.mslSide * 1.45);
-        _gmP.copy(p.pos).addScaledVector(p.dir, 2.6).addScaledVector(_gmR, sideOff).addScaledVector(p.up, -0.65);
+        const subOffX = salvo > 1 ? aam4Pts[i % 4][0] * stScale : 0;
+        const subOffY = salvo > 1 ? aam4Pts[i % 4][1] * stScale : 0;
+        this.getHardpointWorldPos(p, this.aircraft, slotIdx, _gmP, subOffX, subOffY);
         const m = MISSILES.fire({
           p: _gmP, d: p.dir, speed: Math.max(22, p.speed + 4), target: t, hit: true, c: col, scale: w.scale || 1,
+          wid: w.id, storeScale: stScale,
           maxSpeed:  w.maxSpd    || 100,
           turn:      w.turn      || 4.8,
           burnTime:  w.burnTime  || 2.6,
@@ -2085,6 +2155,8 @@ const GAME = {
           this.lastMissileWasOn = true;
         }
         this.slotCd[slotIdx] = this.noCooldown ? 0 : w.cd * this.getTuningBonuses().weapCdMul;
+        this.slotVisCd[slotIdx] = this.noCooldown ? 0.65 : 0;
+        this.slotFlash[slotIdx] = 0;
         this.fireGap = this.noCooldown ? 0.10 : 0.22;
         SFX.missile();
         this.pushFeed(`${w.name}: ПУСК${fired > 1 ? ' (' + fired + 'x)' : ' → ' + targets[0].name}`, 'ally');
@@ -2093,13 +2165,13 @@ const GAME = {
     }
 
     if (w.id === 'tls') {
-      this.laserT = 2.1; this.laserHitAcc = 0;
-      this.slotCd[slotIdx] = this.noCooldown ? 0 : w.cd * this.getTuningBonuses().weapCdMul; this.fireGap = this.noCooldown ? 0.12 : 0.25;
+      this.laserT = 2.1; this.laserHitAcc = 0; this.tlsSlot = slotIdx;
+      this.slotCd[slotIdx] = this.noCooldown ? 0 : w.cd * this.getTuningBonuses().weapCdMul; this.slotVisCd[slotIdx] = 0; this.slotFlash[slotIdx] = 0; this.fireGap = this.noCooldown ? 0.12 : 0.25;
       SFX.laser();
       this.pushFeed('TLS: ТАКТИЧЕСКИЙ ЛАЗЕР АКТИВЕН', 'ally');
     } else if (w.id === 'rktl') {
-      this.rktQueue = 8; this.rktAcc = 0;
-      this.slotCd[slotIdx] = this.noCooldown ? 0 : w.cd * this.getTuningBonuses().weapCdMul; this.fireGap = this.noCooldown ? 0.12 : 0.25;
+      this.rktQueue = 8; this.rktAcc = 0; this.rktSlot = slotIdx;
+      this.slotCd[slotIdx] = this.noCooldown ? 0 : w.cd * this.getTuningBonuses().weapCdMul; this.slotVisCd[slotIdx] = this.noCooldown ? 0.65 : 0; this.slotFlash[slotIdx] = 0; this.fireGap = this.noCooldown ? 0.12 : 0.25;
       this.pushFeed('RKTL: ЗАЛП НАР (8x)', 'ally');
     }
   },
@@ -2339,6 +2411,7 @@ const GAME = {
       this.crashPos.copy(p0.pos);
       BURSTS.spawn(p0.pos, PAL.friend, 5.5, false);
       BURSTS.spawn(p0.pos, PAL.enemy, 3.8, false);
+      if (typeof DEBRIS !== 'undefined') DEBRIS.spawn(p0.pos, p0.vel, PAL.friend, { kind: 'air', scale: 1.35, count: 5 });
       SFX.silenceLoops();
       SFX.explosion(1.9, TERRAIN.isSea(p0.pos.x, p0.pos.z) && p0.pos.y < 10);
       HUD.showModal('БОРТ УНИЧТОЖЕН', true);
@@ -2394,7 +2467,17 @@ const GAME = {
     } else {
       this.flareCd = 0;
     }
-    for (let i = 0; i < 5; i++) if (this.slotCd[i] > 0) this.slotCd[i] = Math.max(0, this.slotCd[i] - dt);
+    for (let i = 0; i < 5; i++) {
+      if (this.slotCd[i] > 0) {
+        this.slotCd[i] = Math.max(0, this.slotCd[i] - dt);
+        if (this.slotCd[i] <= 0) this.slotFlash[i] = 0.42;
+      }
+      if (this.slotVisCd[i] > 0) {
+        this.slotVisCd[i] = Math.max(0, this.slotVisCd[i] - dt);
+        if (this.slotVisCd[i] <= 0 && this.slotCd[i] <= 0) this.slotFlash[i] = 0.32;
+      }
+      if (this.slotFlash[i] > 0) this.slotFlash[i] = Math.max(0, this.slotFlash[i] - dt);
+    }
 
     // RKTL staggered unguided rocket salvo (track first rocket for Missile Cam!)
     if (this.rktQueue > 0) {
@@ -2403,11 +2486,18 @@ const GAME = {
         const firstRkt = this.rktQueue === 8;
         this.rktQueue--; this.rktAcc = 0.055;
         const p = SQUAD.planes[0], side = this.rktQueue % 2 === 0 ? -1 : 1;
-        _gmR.crossVectors(p.dir, p.up).normalize();
-        _gmP.copy(p.pos).addScaledVector(p.dir, 2.4).addScaledVector(_gmR, side * 1.9).addScaledVector(p.up, -0.55);
+        if (this.rktSlot >= 0 && this.rktSlot < this.aircraft.slots) {
+          this.getHardpointWorldPos(p, this.aircraft, this.rktSlot, _gmP, side * 0.14);
+          _gmP.addScaledVector(p.dir, 0.95);
+        } else {
+          _gmR.crossVectors(p.dir, p.up).normalize();
+          _gmP.copy(p.pos).addScaledVector(p.dir, 2.4).addScaledVector(_gmR, side * 1.9).addScaledVector(p.up, -0.55);
+        }
         _gmD.copy(p.dir).add(_gmT.set(rand(-0.022, 0.022), rand(-0.022, 0.022), rand(-0.022, 0.022))).normalize();
+        const rSc = this.rktSlot >= 0 ? this.getHardpointScale(this.aircraft, this.rktSlot) : 2.0;
         const m = MISSILES.fire({
           p: _gmP, d: _gmD, speed: p.speed + 28, target: null, hit: false, c: PAL.flare, scale: 0.78,
+          wid: 'rktl', storeScale: rSc,
           maxSpeed: 120, accel: 110, burnTime: 1.05, maxLife: 4.2, drag: 0.0024, grav: 9.2, dropT: 0, lock: 0
         });
         if (m) {
@@ -2559,7 +2649,7 @@ const GAME = {
     this.updateOrdnanceCam(dt);
 
     // ---- Dynamic Flight & Environment Audio (Engines, Afterburner, Sonic Boom, Airbrake, GPWS, Stall & Flyby) ----
-    const isABNow = this.thrActual > 1.06;
+    const isABNow = this.thrActual > 1.06 && !this.altEngineOff;
     if (isABNow && !this.wasAB && this.takeoverT <= 0) SFX.afterburnerIgnite();
     this.wasAB = isABNow;
 
@@ -2716,7 +2806,10 @@ const GAME = {
       cockpit: this.camMode === 'cockpit',
       ordCam: this.ordCam.active,
       gloc: clamp(Math.max(this.gBlackout * 0.9, this.gRedout * 0.65, this.glocT > 0 ? 1 : 0, clamp(this.gDazeT * 0.30, 0, 0.62)), 0, 1),
-      engDmg: this.sysDmg.engine
+      engDmg: Math.max(this.sysDmg.engine, this.altStarve * 0.95),
+      altStarve: this.altStarve,
+      altFlameout: this.altFlameout,
+      altEngineOff: this.altEngineOff
     });
   },
 
@@ -2757,8 +2850,14 @@ const GAME = {
     for (const b of this.bombs) {
       if (!b.on) continue;
       _gmD.copy(b.v).normalize();
-      drawGlyph(GLYPHS.bomb, b.p, _gmD, UP, b.isSub ? 1.1 : (b.isFaeb ? 2.1 : 1.65), b.isFaeb ? PAL.warn : PAL.flare, 0.95, 1.6);
-      LINES.add(b.p.x, b.p.y, b.p.z, b.p.x - b.v.x * 0.08, b.p.y - b.v.y * 0.08, b.p.z - b.v.z * 0.08, PAL.flare, 0.45, 0.05, 0.9);
+      _gmR.crossVectors(_gmD, UP);
+      if (_gmR.lengthSq() < 1e-4) _gmR.set(1, 0, 0); else _gmR.normalize();
+      _gmUp.crossVectors(_gmR, _gmD).normalize();
+      const bKey = b.wid === 'mk82' ? 'mk82_single' : (b.wid || 'mk82_single');
+      const gBomb = STORE_GLYPHS[bKey] || GLYPHS.bomb;
+      storeColor(b.wid || 'mk82', _stCol);
+      drawGlyphProgress(gBomb, b.p, _gmR, _gmUp, _gmD, b.scale || 2.1, _stCol, 0.98, 1.55, 1);
+      LINES.add(b.p.x, b.p.y, b.p.z, b.p.x - b.v.x * 0.08, b.p.y - b.v.y * 0.08, b.p.z - b.v.z * 0.08, _stCol, 0.45, 0.05, 0.9);
     }
 
     const showOwnshipExt = this.alive && (this.camMode !== 'cockpit' || this.ordCam.active);
@@ -2776,7 +2875,12 @@ const GAME = {
       }
 
       const p = SQUAD.planes[0], ac = this.aircraft;
-      this.drawJetExhaust(p.pos, p.dir, p.up, ac, clamp(this.thrActual, 0.1, 1.35), PAL.friend, 0, 1);
+      if (!this.altEngineOff) {
+        const exThr = clamp(this.thrActual * (this.thrEffMul != null ? this.thrEffMul : 1), 0.06, 1.35);
+        const exAlpha = this.altFlameout > 0.15 ? clamp(1 - this.altFlameout * (0.55 + Math.sin(T * 75) * 0.35), 0.12, 1) : 1;
+        this.drawJetExhaust(p.pos, p.dir, p.up, ac, exThr, PAL.friend, 0, exAlpha);
+      }
+      if (this.drawHardpoints3D) this.drawHardpoints3D(p, ac, { isPlayer: true });
       _gmR.crossVectors(p.dir, p.up);
       if (_gmR.lengthSq() < 1e-4) _gmR.set(1, 0, 0); else _gmR.normalize();
       _gmUp.crossVectors(_gmR, p.dir).normalize();
@@ -2894,7 +2998,12 @@ const GAME = {
       const p = SQUAD.planes[0];
       const u = this.laserT / 2.1;
       const la = (u < 0.15 ? u / 0.15 : 1) * (0.85 + Math.sin(T * 70) * 0.15);
-      _gmP.copy(p.pos).addScaledVector(p.dir, 3.2).addScaledVector(p.up, -0.35);
+      if (this.camMode !== 'cockpit' && this.tlsSlot >= 0 && this.tlsSlot < this.aircraft.slots) {
+        this.getHardpointWorldPos(p, this.aircraft, this.tlsSlot, _gmP);
+        _gmP.addScaledVector(p.dir, 0.85);
+      } else {
+        _gmP.copy(p.pos).addScaledVector(p.dir, 3.2).addScaledVector(p.up, -0.35);
+      }
       _gmT.copy(_gmP).addScaledVector(p.dir, 460);
       LINES.add(_gmP.x, _gmP.y, _gmP.z, _gmT.x, _gmT.y, _gmT.z, PAL.ally, la, la * 0.25, 4.4);
       LINES.add(_gmP.x, _gmP.y, _gmP.z, _gmT.x, _gmT.y, _gmT.z, PAL.white, la, la * 0.18, 1.6);

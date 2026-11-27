@@ -13,7 +13,7 @@ const CMD_T = 0.46;   // s: time constant of the commanded-direction smoothing
 const ROLL_K = 3, ROLL_ACC = 5;   // roll: rate per radian of bank error (1/s), max roll acceleration (rad/s²)
 const SEG_RAMP = 0.2;   // maneuver segments: share of the time spent easing the rates in / out
 const TURN_TAU = 1.45;   // s: a direction error is turned out over about this long — the bank follows the turn rate that needs
-const FLOOR = 16, CEIL = 480;   // altitude limits for every aircraft: FLOOR above the ground under it / ahead, CEIL absolute
+const FLOOR = 16, CEIL = 1000, ALT_THIN = 600, ALT_CUTOFF = 800;   // altitude limits: FLOOR AGL, ALT_THIN (6000 m) sputter, ALT_CUTOFF (8000 m) flameout, CEIL (10000 m) max
 const _ax = new V3(), _pp = new V3(), _gu = new V3(), _du = new V3(), _dd = new V3(), _dw = new V3();
 
 class Plane {
