@@ -6,7 +6,7 @@ Originally started as a reactive web wallpaper (**Wireframe Skies** by [wladbels
 
 ## Play
 
-- **[▶ Play in Browser](ссылка_на_GitHub_Pages)**
+- **[▶ Play in Browser](https://vzvxv.github.io/WIREFRAME-SKIES-GAME/)**
 
 ## Credits & License
 
