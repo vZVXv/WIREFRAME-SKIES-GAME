@@ -1,6 +1,6 @@
 # Wireframe Skies — Tactical Arcade Flight Combat Game
 
-> **Early Access (BETA v2.5.4)** — actively in development. Features, balance, visuals, and translations continue to evolve.
+> **Early Access (BETA v3.0.0)** — actively in development. Features, balance, visuals, and translations continue to evolve.
 
 A browser-based **tactical combat flight action** game inspired by the *Ace Combat* series, built in a minimalist glowing wireframe style with custom WebGL2 rendering and procedural Web Audio.
 
