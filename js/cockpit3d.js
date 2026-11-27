@@ -868,7 +868,7 @@ Object.assign(GAME, {
     }
 
     // Animated 3D Rudder Pedals + Ejection Pull Handle between pilot's knees
-    const rudOff = clamp(this.rRate * 0.09, -0.08, 0.08);
+    const rudOff = clamp(this.rRate * 0.10, -0.08, 0.08);
     for (const s of [-1, 1]) {
       const px = s * 0.25, py = -0.96, pz = 1.24 + s * rudOff;
       box2d(px - 0.06, py - 0.07, px + 0.06, py + 0.045, pz, cFrame, 0.44, 1.25);

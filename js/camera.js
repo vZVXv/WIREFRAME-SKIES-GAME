@@ -284,11 +284,15 @@ const CAM = {
       _cd.copy(GAME.aimDir).multiplyScalar(0.72).addScaledVector(_cv, 0.28).normalize();
       _cu.copy(p.up).normalize();
     } else {
-      // War Thunder Arcade: camera orbits smoothly behind aimDir & flight path while horizon stays mostly level
+      // War Thunder Arcade: STRICT level world horizon — world NEVER rolls or tilts with the aircraft!
       _cd.copy(GAME.aimDir).multiplyScalar(0.78).addScaledVector(_cv, 0.22).normalize();
-      _cu.copy(UP).lerp(p.up, 0.16);
-      if (_cu.lengthSq() < 0.01) _cu.copy(UP);
-      _cu.normalize();
+      if (Math.abs(_cd.y) > 0.96) {
+        const sgn = _cd.y < 0 ? -1 : 1;
+        const hl = Math.hypot(_cd.x, _cd.z);
+        const sc = Math.sqrt(1 - 0.96 * 0.96) / Math.max(1e-4, hl);
+        _cd.set(_cd.x * sc, sgn * 0.96, _cd.z * sc);
+      }
+      _cu.copy(UP);
     }
     if (hasFreeOff) {
       // Free Look (Hold Alt): smoothly orbit camera around the aircraft without altering flight heading!
@@ -331,7 +335,8 @@ const CAM = {
       const ku = 1 - Math.exp(-dt * (isMouseExp ? 11.5 : 6.5));
       this.chasePos.lerp(_co, kp);
       this.chaseLook.lerp(_cl, kl);
-      if (this.chaseUp.dot(_cu) < -0.95) this.chaseUp.copy(_cu);
+      if (!isMouseExp) this.chaseUp.copy(UP);
+      else if (this.chaseUp.dot(_cu) < -0.95) this.chaseUp.copy(_cu);
       else this.chaseUp.lerp(_cu, ku).normalize();
     }
 

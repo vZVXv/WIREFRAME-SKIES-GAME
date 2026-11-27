@@ -1287,14 +1287,8 @@ const GAME = {
       if (this.ptrLocked) {
         const mdx = clamp(e.movementX || 0, -120, 120);
         const mdy = clamp(e.movementY || 0, -120, 120);
-        const sens = 0.0023 * (this.mouseSens / 100);
-        if (this.ctrlMode === 'mouse') {
-          this.aimYaw -= mdx * sens;
-          this.aimPitch = clamp(this.aimPitch + (this.invertPitch ? 1 : -1) * mdy * sens, -1.38, 1.38);
-        } else {
-          this.mouseDX += mdx;
-          this.mouseDY += mdy;
-        }
+        this.mouseDX += mdx;
+        this.mouseDY += mdy;
       }
     });
 
@@ -1478,62 +1472,107 @@ const GAME = {
       this.thrActual += (thrCmd - this.thrActual) * (1 - Math.exp(-dt * (ab ? 5.2 : 3.8)));
 
       if (this.ctrlMode === 'mouse') {
-        const kbOverride = pitchKey !== 0 || rollKey !== 0 || yawKey !== 0;
-        if (kbOverride) {
-          rollCmd = rollKey; pitchCmd = pitchKey; yawCmd = yawKey;
-          this.aimYaw = Math.atan2(p.dir.x, p.dir.z);
-          this.aimPitch = clamp(Math.asin(clamp(p.dir.y, -0.95, 0.95)), -1.38, 1.38);
-          this.aimDir.copy(p.dir);
-        } else {
-          if (!this.ptrLocked && this.mouseMoved && !this.wheelOpen) {
-            const sensK = this.mouseSens / 100;
-            const dz = (v, d) => Math.abs(v) < d ? 0 : (v - Math.sign(v) * d) / (1 - d);
-            this.aimYaw -= dz(this.mouseNX, 0.06) * 2.0 * sensK * dt;
-            this.aimPitch = clamp(this.aimPitch + dz(this.mouseNY, 0.06) * (this.invertPitch ? 1 : -1) * 1.35 * sensK * dt, -1.38, 1.38);
+        const sens = 0.0023 * (this.mouseSens / 100);
+        // Strictly world-horizon-aligned 3D mouse aim (UP is always world UP — world never tilts in Arcade!)
+        let dYaw = 0, dPit = 0;
+        if (this.ptrLocked) {
+          dYaw = -this.mouseDX * sens;
+          dPit = (this.invertPitch ? 1 : -1) * this.mouseDY * sens;
+          this.mouseDX = 0; this.mouseDY = 0;
+        } else if (this.mouseMoved && !this.wheelOpen) {
+          const dz = (v, d) => Math.abs(v) < d ? 0 : (v - Math.sign(v) * d) / (1 - d);
+          const mx = dz(this.mouseNX, 0.06), my = dz(this.mouseNY, 0.06);
+          const sensK = this.mouseSens / 100;
+          dYaw = -mx * 2.0 * sensK * dt;
+          dPit = my * (this.invertPitch ? 1 : -1) * 1.35 * sensK * dt;
+        }
+        if (dYaw) this.aimDir.applyAxisAngle(UP, dYaw);
+        if (dPit) {
+          _gmD.crossVectors(this.aimDir, UP);
+          if (_gmD.lengthSq() > 1e-4) {
+            _gmD.normalize();
+            const curPit = Math.asin(clamp(this.aimDir.y, -1, 1));
+            const newPit = clamp(curPit + dPit, -1.28, 1.28); // ±73° clean arcade pitch envelope
+            const dp = newPit - curPit;
+            if (Math.abs(dp) > 1e-6) this.aimDir.applyAxisAngle(_gmD, dp);
           }
-          const cp = Math.cos(this.aimPitch), sp = Math.sin(this.aimPitch);
-          this.aimDir.set(Math.sin(this.aimYaw) * cp, sp, Math.cos(this.aimYaw) * cp).normalize();
+        }
+        this.aimDir.normalize();
 
-          // Stable Arcade Instructor: smooth world-level bank on lateral turns only (never flips inverted on dives!),
-          // direct nose tracking onto aimDir, PD angular damping (zero porpoising/wing-rock) & AoA stall guard.
+        // Clamp aimDir within 1.12 rad (~64°) of nose & within ±74° vertical so cursor & level horizon never break
+        const dDotA = clamp(p.dir.dot(this.aimDir), -1, 1);
+        const dAngA = Math.acos(dDotA);
+        if (dAngA > 1.12) {
+          _gmAx.crossVectors(p.dir, this.aimDir);
+          if (_gmAx.lengthSq() < 1e-8) _gmAx.copy(UP);
+          _gmAx.normalize();
+          this.aimDir.copy(p.dir).applyAxisAngle(_gmAx, 1.12).normalize();
+        }
+        if (Math.abs(this.aimDir.y) > 0.96) {
+          const sgn = this.aimDir.y < 0 ? -1 : 1;
+          const hl = Math.hypot(this.aimDir.x, this.aimDir.z);
+          const sc = Math.sqrt(1 - 0.96 * 0.96) / Math.max(1e-4, hl);
+          this.aimDir.set(this.aimDir.x * sc, sgn * 0.96, this.aimDir.z * sc);
+        }
+        this.aimYaw = Math.atan2(this.aimDir.x, this.aimDir.z);
+        this.aimPitch = clamp(Math.asin(clamp(this.aimDir.y, -0.96, 0.96)), -1.28, 1.28);
+
+        if (pitchKey !== 0 || yawKey !== 0) {
+          // Manual W/S/Q/E override syncs aimDir cleanly; A/D rolls freely
+          rollCmd = rollKey; pitchCmd = pitchKey; yawCmd = yawKey;
+          this.aimDir.copy(p.dir);
+          this.aimYaw = Math.atan2(p.dir.x, p.dir.z);
+          this.aimPitch = clamp(Math.asin(clamp(p.dir.y, -0.96, 0.96)), -1.28, 1.28);
+        } else {
+          // True Positive-G Bank-to-Turn Arcade Instructor: aircraft banks smoothly inside a rock-steady level world!
+          const aFwd = this.aimDir.dot(p.dir);
+          const ang  = Math.acos(clamp(aFwd, -1, 1));
+          _gmT.copy(this.aimDir).addScaledVector(p.dir, -aFwd);
+          const perpLen = _gmT.length();
+
           _gmL.set(-p.dir.x * p.dir.y, 1 - p.dir.y * p.dir.y, -p.dir.z * p.dir.y);
           if (_gmL.lengthSq() > 0.01) _gmL.normalize(); else _gmL.copy(p.up);
           _gmD.crossVectors(p.dir, _gmL);
           if (_gmD.lengthSq() > 1e-6) _gmD.normalize(); else _gmD.copy(_gmR);
 
-          const aFwd   = this.aimDir.dot(p.dir);
-          const aRight = this.aimDir.dot(_gmD);
-          const latAng = Math.atan2(aRight, Math.max(0.18, aFwd));
-          const absLat = Math.abs(latAng);
-
-          let desBank;
-          if (aFwd < -0.15) {
-            desBank = aRight >= 0 ? 1.36 : -1.36;
+          if (perpLen > 1e-4) {
+            _gmT.multiplyScalar(1 / perpLen);
+            const latComp  = Math.abs(_gmT.dot(_gmD));
+            const downComp = Math.max(0, -_gmT.dot(_gmL));
+            let turnW = clamp(ang / 0.34, 0, 1);
+            // Straight downward dive without strong lateral turn: stay upright (no upside-down flip!)
+            if (downComp > 0.65 && latComp < 0.42) {
+              turnW *= clamp(latComp / 0.42, 0, 1);
+            }
+            const gravW = 1 - 0.85 * turnW;
+            _gmUp.copy(_gmT).multiplyScalar(turnW * 2.4).addScaledVector(_gmL, gravW);
+            _gmUp.addScaledVector(p.dir, -_gmUp.dot(p.dir));
+            if (_gmUp.lengthSq() > 1e-4) _gmUp.normalize(); else _gmUp.copy(_gmL);
           } else {
-            const bankMag = clamp(absLat * 2.1 * (0.45 + 0.55 * Math.min(1, absLat / 0.22)), 0, 1.36);
-            desBank = latAng >= 0 ? bankMag : -bankMag;
+            _gmUp.copy(_gmL);
           }
-          // Relax bank near pure vertical climbs/dives to avoid gimbal twist
-          desBank *= clamp((0.94 - Math.abs(p.dir.y)) / 0.22, 0, 1);
 
-          const cb = Math.cos(desBank), sb = Math.sin(desBank);
-          _gmUp.set(
-            _gmL.x * cb + _gmD.x * sb,
-            _gmL.y * cb + _gmD.y * sb,
-            _gmL.z * cb + _gmD.z * sb
-          ).normalize();
-
-          const pitchErr = Math.atan2(this.aimDir.dot(p.up), Math.max(0.15, aFwd));
-          const yawErr   = Math.atan2(this.aimDir.dot(_gmR), Math.max(0.15, aFwd));
           _gmAx.crossVectors(p.up, _gmUp);
-          const bankErr  = Math.atan2(_gmAx.dot(p.dir), p.up.dot(_gmUp));
+          let bankErr = Math.atan2(_gmAx.dot(p.dir), p.up.dot(_gmUp));
+          if (Math.abs(bankErr) > 2.80 && Math.abs(this.pRate) > 0.25 && bankErr * this.pRate < 0) {
+            bankErr -= Math.sign(bankErr) * TAU;
+          }
 
-          rollCmd  = clamp(bankErr  * 1.95 - this.pRate * 0.26, -1, 1);
-          pitchCmd = clamp(pitchErr * 2.85 - this.qRate * 0.28, -1, 1);
-          yawCmd   = clamp(yawErr   * 1.80 - this.rRate * 0.24, -1, 1);
+          const aUp  = this.aimDir.dot(p.up);
+          const aRgt = this.aimDir.dot(_gmR);
+          let pitchErr = Math.atan2(aUp,  Math.max(0.14, aFwd));
+          const yawErr = Math.atan2(aRgt, Math.max(0.14, aFwd));
 
-          // Gentle arcade AoA limiter so instructor never jerks itself into a stall or spin
-          if (aoaRad > 0.26 && pitchCmd > 0) pitchCmd *= clamp((0.36 - aoaRad) / 0.10, 0, 1);
+          // Gate rudder during heavy bank-in to eliminate sideslip/corkscrew; keep full rudder for crisp fine aiming!
+          const yawGate = ang < 0.22 ? 1.0 : clamp(1 - Math.abs(bankErr) / 0.82, 0.12, 1.0);
+          if (pitchErr < -0.15 && Math.abs(bankErr) > 0.52 && ang > 0.42) pitchErr *= 0.22;
+
+          rollCmd  = rollKey !== 0 ? rollKey : clamp(bankErr  * 2.45 - this.pRate * 0.26, -1, 1);
+          pitchCmd = clamp(pitchErr * 3.45 - this.qRate * 0.24, -1, 1);
+          yawCmd   = clamp(yawErr   * 2.15 * yawGate - this.rRate * 0.22, -1, 1);
+
+          // Gentle Arcade AoA limiter so Instructor never stalls/spins during sharp turns
+          if (aoaRad > 0.28 && pitchCmd > 0) pitchCmd *= clamp((0.39 - aoaRad) / 0.11, 0, 1);
           else if (aoaRad < -0.22 && pitchCmd < 0) pitchCmd *= clamp((0.30 + aoaRad) / 0.08, 0, 1);
         }
       } else {
@@ -1569,7 +1608,7 @@ const GAME = {
           const pitchErr = Math.atan2(this.aimDir.dot(p.up), Math.max(0.1, this.aimDir.dot(p.dir)));
           const yawErr   = Math.atan2(this.aimDir.dot(_gmR), Math.max(0.1, this.aimDir.dot(p.dir)));
           pitchCmd = clamp(pitchErr * 3.6, -1, 1);
-          yawCmd   = clamp(yawErr * 2.6, -1, 1);
+          yawCmd   = clamp(yawErr   * 2.6, -1, 1);
         }
       }
 
@@ -1582,7 +1621,7 @@ const GAME = {
       if (!this.inSpin) {
         if (this.spinGrace <= 0) {
           let build = (overAoA * (0.48 + asym * 1.45) + underSpd * (0.36 + asym * 1.15)) / (ac.spinResist * tb.spinMul);
-          if (this.ctrlMode === 'mouse') build *= 0.72;
+          if (this.ctrlMode === 'mouse' && pitchKey === 0 && yawKey === 0) build *= 0.28;
           if (build > 0.05) this.spinEnergy = Math.min(1.25, this.spinEnergy + build * dt * 1.35);
           else this.spinEnergy = Math.max(0, this.spinEnergy - dt * 0.85);
           if (this.spinEnergy >= 1.0) {
@@ -1655,9 +1694,10 @@ const GAME = {
     } else {
       let aoaRestore = -aoaRad * 1.05 * stallK;
       if (Math.abs(aoaRad) > 0.50) aoaRestore -= (aoaRad - Math.sign(aoaRad) * 0.50) * 1.6;
+      const yawComp = clamp(AERO_CRUISE / Math.max(AERO_CRUISE, spd * 0.65), 0.72, 1.0);
       tgtP = rollCmd  * (2.68 * ac.roll * tb.rollMul * wingRollMul) * ctrlEff + wingRollBias;
       tgtQ = pitchCmd * (1.58 * ac.agility * tb.agiMul) * ctrlEff * gComp + aoaRestore;
-      tgtR = yawCmd   * (0.86 * ac.agility * tb.agiMul) * ctrlEff - betaRad * 0.68 * ctrlEff;
+      tgtR = yawCmd   * (0.92 * ac.agility * tb.agiMul) * ctrlEff * yawComp + betaRad * (0.16 * ctrlEff);
     }
 
     this.pRate += (tgtP - this.pRate) * Math.min(1, dt * 7.6);
@@ -1689,7 +1729,7 @@ const GAME = {
       cl = (0.22 + 17.5 * aoaStall * sgn) * Math.max(0.32, 1 - (Math.abs(aoaRad) - aoaStall) * 1.55);
     }
     const liftAcc = q * cl * AERO_G * (1 - wingDmg * 0.08);
-    const sideAcc = -q * (this.inSpin ? 4.5 : 11.2) * betaRad * AERO_G;
+    const sideAcc = -q * (this.inSpin ? 4.5 : 10.5) * betaRad * AERO_G;
 
     const engDmg = this.sysDmg.engine * tb.sysDmgMul;
     const engMul = (1 - engDmg * 0.28) * tb.thrustMul;
@@ -1839,8 +1879,8 @@ const GAME = {
       if (p.vel.y > 0) p.vel.y *= 0.2;
       if (p.dir.y > 0) {
         p.dir.y = 0; p.dir.normalize(); p.orthoUp();
-        if (this.ctrlMode === 'mouse') this.aimPitch = Math.min(this.aimPitch, 0);
-        if (this.ctrlMode === 'mouse_expert' && this.aimDir.y > 0) { this.aimDir.y = 0; this.aimDir.normalize(); }
+        if (this.aimDir.y > 0) { this.aimDir.y = 0; this.aimDir.normalize(); }
+        this.aimPitch = Math.min(this.aimPitch, 0);
       }
     }
 
