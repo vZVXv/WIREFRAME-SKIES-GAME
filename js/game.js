@@ -1254,8 +1254,8 @@ const GAME = {
       }
       if (HUD.hangarOpen) {
         if (e.code === 'Escape') { SFX.click(); HUD.closeHangar(); }
-        else if (e.code === 'ArrowLeft')  { SFX.click(); HUD.stepAircraft(-1); }
-        else if (e.code === 'ArrowRight') { SFX.click(); HUD.stepAircraft(1); }
+        else if (e.code === 'ArrowLeft' || e.code === 'ArrowUp')   { e.preventDefault(); SFX.click(); HUD.stepAircraft(-1); }
+        else if (e.code === 'ArrowRight' || e.code === 'ArrowDown') { e.preventDefault(); SFX.click(); HUD.stepAircraft(1); }
         return;
       }
 

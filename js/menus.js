@@ -37,11 +37,23 @@ Object.assign(HUD, {
     modal.id = 'hangarModal';
     modal.className = 'ctrl-modal';
 
-    const tabsHtml = AIRCRAFT.map(a => `
-      <button class="h-tab" data-ac="${a.id}">
-        <b>${a.name.split(' ')[0]}</b>
-        <small>${a.engines}Д · ${a.slots}С</small>
-      </button>
+    const rosterHtml = TECH_TREE.acBranches.map(br => `
+      <div class="h-roster-grp">${br.title}</div>
+      ${br.nodes.map(n => {
+        const a = AIRCRAFT_BY_ID[n.id];
+        if (!a) return '';
+        return `
+          <button class="h-ac-item" data-ac="${a.id}">
+            <span class="h-ac-ico">${this.miniJetSVG(a.glyph)}</span>
+            <span class="h-ac-q" aria-hidden="true">?</span>
+            <span class="h-ac-info">
+              <b>${a.name.split(' ')[0]}</b>
+              <small>${a.engines}Д · ${a.slots}С</small>
+            </span>
+            <span class="h-ac-eq" title="Выбран для вылета">★</span>
+          </button>
+        `;
+      }).join('')}
     `).join('');
 
     modal.innerHTML = `
@@ -49,7 +61,7 @@ Object.assign(HUD, {
         <div class="ctrl-head">
           <div>
             <div class="ctrl-kicker">АНГАР ЭСКАДРИЛЬИ И СХЕМА ПОДВЕСОВ</div>
-            <h2>АНГАР · 12 САМОЛЁТОВ И ПОДВЕСЫ</h2>
+            <h2>АНГАР · ${AIRCRAFT.length} САМОЛЁТОВ И ПОДВЕСЫ</h2>
           </div>
           <div class="h-head-btns">
             <button class="hud-btn h-tree-jump" id="hangarBtnTree">★ ПРОКАЧКА</button>
@@ -57,45 +69,54 @@ Object.assign(HUD, {
           </div>
         </div>
 
-        <div class="h-ac-nav">
-          <button class="hud-btn h-arrow" id="hPrevAc" title="Предыдущий (←)">◄</button>
-          <div class="h-tabs" id="hTabs">${tabsHtml}</div>
-          <button class="hud-btn h-arrow" id="hNextAc" title="Следующий (→)">►</button>
-        </div>
-
-        <div class="h-mode-bar" id="hModeBar">
-          <button class="h-mode-btn active" data-hmode="weap" id="hModeWeap">⚔ ВООРУЖЕНИЕ · 3/3</button>
-          <button class="h-mode-btn is-tuning" data-hmode="tuning" id="hModeTuning">⚙ ТЮНИНГ БОРТА · 0/3</button>
-        </div>
-
-        <div class="h-stage" id="hStage">
-          <canvas class="h-3d-canvas" id="h3dCanvas"></canvas>
-          <div class="h-stage-slots" id="hStageSlots"></div>
-          <div class="h-3d-bar" id="h3dBar">
-            <button class="h3d-btn active" data-hview="iso" title="Ракурс 3/4">3/4</button>
-            <button class="h3d-btn" data-hview="belly" title="Осмотр пилонов и отсеков снизу">НИЗ</button>
-            <button class="h3d-btn" data-hview="top" title="Чертёж сверху">ВЕРХ</button>
-            <button class="h3d-btn" data-hview="side" title="Профиль сбоку">БОК</button>
-            <button class="h3d-btn h3d-spin active" id="h3dAuto" title="Автовращение модели">↻</button>
-          </div>
-          <div class="h-3d-zoom" id="h3dZoom">
-            <span class="h3d-hint">ЛКМ · ВРАЩЕНИЕ</span>
-            <button class="h3d-btn" id="h3dOut" title="Отдалить">−</button>
-            <button class="h3d-btn" id="h3dIn" title="Приблизить">+</button>
-          </div>
-          <div class="h-lock-bar" id="hLockBar"></div>
-          <div class="h-test-toast" id="hTestToast"></div>
-        </div>
-
-        <div class="h-spec-bar">
-          <div class="h-spec-info">
-            <div class="h-spec-title">
-              <strong id="hAcName">F-16C VIPER</strong>
-              <span class="h-spec-meta" id="hAcMeta">1 ДВИГ. · 3 ПОДВЕСА · HP 92</span>
+        <div class="h-workspace">
+          <aside class="h-roster" id="hRoster">
+            <div class="h-roster-head">
+              <span class="h-roster-title">АВИАПАРК <b id="hRosterCnt">1/${AIRCRAFT.length}</b></span>
+              <div class="h-roster-nav">
+                <button class="h-rnav-btn" id="hPrevAc" title="Предыдущий (↑ / ←)">▲</button>
+                <button class="h-rnav-btn" id="hNextAc" title="Следующий (↓ / →)">▼</button>
+              </div>
             </div>
-            <p id="hAcDesc"></p>
+            <div class="h-roster-list" id="hTabs">${rosterHtml}</div>
+          </aside>
+
+          <div class="h-main">
+            <div class="h-mode-bar" id="hModeBar">
+              <button class="h-mode-btn active" data-hmode="weap" id="hModeWeap">⚔ ВООРУЖЕНИЕ · 3/3</button>
+              <button class="h-mode-btn is-tuning" data-hmode="tuning" id="hModeTuning">⚙ ТЮНИНГ БОРТА · 0/3</button>
+            </div>
+
+            <div class="h-stage" id="hStage">
+              <canvas class="h-3d-canvas" id="h3dCanvas"></canvas>
+              <div class="h-stage-slots" id="hStageSlots"></div>
+              <div class="h-3d-bar" id="h3dBar">
+                <button class="h3d-btn active" data-hview="iso" title="Ракурс 3/4">3/4</button>
+                <button class="h3d-btn" data-hview="belly" title="Осмотр пилонов и отсеков снизу">НИЗ</button>
+                <button class="h3d-btn" data-hview="top" title="Чертёж сверху">ВЕРХ</button>
+                <button class="h3d-btn" data-hview="side" title="Профиль сбоку">БОК</button>
+                <button class="h3d-btn h3d-spin active" id="h3dAuto" title="Автовращение модели">↻</button>
+              </div>
+              <div class="h-3d-zoom" id="h3dZoom">
+                <span class="h3d-hint">ЛКМ · ВРАЩЕНИЕ</span>
+                <button class="h3d-btn" id="h3dOut" title="Отдалить">−</button>
+                <button class="h3d-btn" id="h3dIn" title="Приблизить">+</button>
+              </div>
+              <div class="h-lock-bar" id="hLockBar"></div>
+              <div class="h-test-toast" id="hTestToast"></div>
+            </div>
+
+            <div class="h-spec-bar">
+              <div class="h-spec-info">
+                <div class="h-spec-title">
+                  <strong id="hAcName">F-16C VIPER</strong>
+                  <span class="h-spec-meta" id="hAcMeta">1 ДВИГ. · 3 ПОДВЕСА · HP 92</span>
+                </div>
+                <p id="hAcDesc"></p>
+              </div>
+              <div class="h-spec-bars" id="hAcBars"></div>
+            </div>
           </div>
-          <div class="h-spec-bars" id="hAcBars"></div>
         </div>
 
         <div id="hWeapSection">
@@ -126,7 +147,7 @@ Object.assign(HUD, {
     const q = id => document.getElementById(id);
     this.hangar = {
       modal, back: q('hangarBtnBack'), treeBtn: q('hangarBtnTree'), prev: q('hPrevAc'), next: q('hNextAc'),
-      tabs: Array.from(modal.querySelectorAll('.h-tab')),
+      tabs: Array.from(modal.querySelectorAll('.h-ac-item')), rosterCnt: q('hRosterCnt'), rosterList: q('hTabs'),
       modeBar: q('hModeBar'), modeWeap: q('hModeWeap'), modeTuning: q('hModeTuning'),
       stage: q('hStage'), canvas3d: q('h3dCanvas'), stageSlots: q('hStageSlots'),
       bar3d: q('h3dBar'), zoom3d: q('h3dZoom'), autoBtn: q('h3dAuto'),
@@ -1063,20 +1084,41 @@ Object.assign(HUD, {
     if (this.hangar.weapSec) this.hangar.weapSec.style.display = isTuning ? 'none' : '';
     if (this.hangar.modSec)  this.hangar.modSec.style.display  = isTuning ? '' : 'none';
 
-    // 1. Top 12 aircraft tabs (hide unrevealed aircraft names behind '???')
+    // 1. Left Ace Combat aircraft roster (3 Tech Tree branches, live silhouette/status & auto-scroll)
+    if (this.hangar.rosterCnt) {
+      this.hangar.rosterCnt.textContent = `${PROGRESSION.unlockedAc.length}/${AIRCRAFT.length}`;
+    }
+    let activeRosterBtn = null;
     for (const b of this.hangar.tabs) {
       const id = b.dataset.ac;
       const unl = PROGRESSION.isAcUnlocked(id);
       const rev = PROGRESSION.isAcRevealed(id);
+      const canBuy = !unl && rev && PROGRESSION.canUnlockAc(id);
       const a = AIRCRAFT_BY_ID[id];
-      b.classList.toggle('active', id === ac.id);
+      const isAct = id === ac.id;
+      if (isAct) activeRosterBtn = b;
+      b.classList.toggle('active', isAct);
       b.classList.toggle('equipped', id === GAME.aircraft.id);
       b.classList.toggle('locked', !unl);
+      b.classList.toggle('avail', canBuy);
       b.classList.toggle('mystery', !rev);
       const bold = b.querySelector('b');
       const small = b.querySelector('small');
-      if (bold && a) bold.textContent = rev ? a.name.split(' ')[0] : '???';
-      if (small && a) small.textContent = unl ? `${a.engines}Д · ${a.slots}С` : rev ? `🔒 ${AC_NODE[id] ? AC_NODE[id].cost : 0} ОЧК.` : '🔒 ???';
+      if (bold && a) bold.textContent = rev ? a.name : '???';
+      if (small && a) {
+        if (unl) {
+          const eqW = GAME.getLoadoutFor(a).filter(Boolean).length;
+          small.textContent = `${a.engines}Д · ${eqW}/${a.slots}С`;
+        } else if (rev) {
+          const cost = AC_NODE[id] ? AC_NODE[id].cost : 0;
+          small.textContent = canBuy ? `★ ${cost} ОЧК.` : `🔒 ${cost} ОЧК.`;
+        } else {
+          small.textContent = '🔒 ???';
+        }
+      }
+    }
+    if (activeRosterBtn && this.hangarOpen && activeRosterBtn.scrollIntoView) {
+      activeRosterBtn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
 
     // 2. Blueprint SVG + surrounding slots + lock bar if viewing a locked aircraft
