@@ -260,7 +260,7 @@ const HUD = {
           <button class="menu-btn" id="mBtnCredits"><span>✦ АВТОРЫ</span><small>О ПРОЕКТЕ</small></button>
         </div>
         <div class="menu-hint menu-ver">
-          ВЕРСИЯ ИГРЫ: <b>${window.GAME_VERSION || 'BETA v3.1.6 · СБОРКА 147'}</b>
+          ВЕРСИЯ ИГРЫ: <b>${window.GAME_VERSION || ''}</b>
         </div>
       </div>
       <div class="menu-corner-bar" id="menuCorner">

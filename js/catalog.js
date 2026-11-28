@@ -576,3 +576,23 @@ for (const a of AIRCRAFT) {
   const baseCd = 8.2 / Math.max(0.75, a.topSpd * a.topSpd * 0.92);
   a.refMaxSpd = Math.min(70.0 * a.topSpd, AERO_CRUISE * Math.sqrt((15.4 + 16.8) * a.thrust / baseCd));
 }
+
+/* ---- Centralized Combat Balance Table (Single source of truth for Game Logic, Encyclopedia & Guide) ---- */
+const BALANCE = {
+  pts:    { unit: 100, sea: 200, ace: 300, rival: 240, rivalAce: 380, boss: 1500, assist: 50 },
+  xp:     { unit: 18,  sea: 32,  ace: 48,  rival: 35,  rivalAce: 58,  boss: 175,  assist: 10 },
+  repair: { unit: 3,   boss: 30 },
+  bossEveryKills: 16,
+  shipHpMul: 2
+};
+
+/* ---- Naval Fleet Armor Tuning: scales regular enemy warships by BALANCE.shipHpMul ---- */
+if (typeof ENEMY_TYPES !== 'undefined' && !ENEMY_TYPES._shipHpScaled) {
+  Object.defineProperty(ENEMY_TYPES, '_shipHpScaled', { value: true });
+  for (const k in ENEMY_TYPES) {
+    const ty = ENEMY_TYPES[k];
+    if (ty && ty.cls === 'sea' && !ty.boss && typeof ty.hp === 'number') {
+      ty.hp = Math.round(ty.hp * BALANCE.shipHpMul);
+    }
+  }
+}

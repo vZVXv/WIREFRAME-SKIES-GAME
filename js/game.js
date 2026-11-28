@@ -2498,17 +2498,18 @@ const GAME = {
   onHit(e, killed) {
     this.hitMarkT = 0.14;
     if (!killed) { SFX.hit(); return; }
-    const pts = e.ty.boss ? 1500 : e.ty.rival ? (e.ace ? 380 : 240) : e.ace ? 300 : e.ty.cls === 'sea' ? 200 : 100;
-    const xpGain = e.ty.boss ? 175 : e.ty.rival ? (e.ace ? 58 : 35) : e.ace ? 48 : e.ty.cls === 'sea' ? 32 : 18;
+    const B = BALANCE;
+    const pts = e.ty.boss ? B.pts.boss : e.ty.rival ? (e.ace ? B.pts.rivalAce : B.pts.rival) : e.ace ? B.pts.ace : e.ty.cls === 'sea' ? B.pts.sea : B.pts.unit;
+    const xpGain = e.ty.boss ? B.xp.boss : e.ty.rival ? (e.ace ? B.xp.rivalAce : B.xp.rival) : e.ace ? B.xp.ace : e.ty.cls === 'sea' ? B.xp.sea : B.xp.unit;
     this.score += pts;
     this.kills++;
     if (e.ty.boss) {
       this.bossKills++;
-      this.hp = Math.min(this.maxHp, this.hp + 30);
+      this.hp = Math.min(this.maxHp, this.hp + B.repair.boss);
       this.repairSystems(0.65);
       this.pushFeed(`★ +${pts} (+${xpGain} XP) ${e.name} УНИЧТОЖЕН!`, 'boss');
     } else {
-      this.hp = Math.min(this.maxHp, this.hp + 3);
+      this.hp = Math.min(this.maxHp, this.hp + B.repair.unit);
       this.repairSystems(0.14);
       this.pushFeed(`+${pts} · +${xpGain} XP · ${e.name}`);
     }
@@ -2519,16 +2520,17 @@ const GAME = {
     SFX.kill(!!e.ty.boss, e.ty.cls === 'sea' || TERRAIN.isSea(e.pos.x, e.pos.z) && e.pos.y < 14);
     this.grantXP(xpGain);
     if (this.kills >= this.bossNextKills && !BOSSES.boss) {
-      this.bossNextKills += 16;
+      this.bossNextKills += B.bossEveryKills;
       this.callBoss();
     }
   },
 
   onAllyKill(e) {
     if (e._playerHitT && T - e._playerHitT < 4) {
-      this.score += 50;
-      this.pushFeed(`+50 · +10 XP ПОМОЩЬ: ${e.name}`, 'ally');
-      this.grantXP(10);
+      const aPts = BALANCE.pts.assist, aXp = BALANCE.xp.assist;
+      this.score += aPts;
+      this.pushFeed(`+${aPts} · +${aXp} XP ПОМОЩЬ: ${e.name}`, 'ally');
+      this.grantXP(aXp);
     } else {
       this.pushFeed(`СОЮЗНИК СБИЛ: ${e.name}`, 'ally');
     }
