@@ -109,8 +109,8 @@ Object.assign(HUD, {
             <div class="h-spec-bar">
               <div class="h-spec-info">
                 <div class="h-spec-title">
-                  <strong id="hAcName">F-16C VIPER</strong>
-                  <span class="h-spec-meta" id="hAcMeta">1 ДВИГ. · 3 ПОДВЕСА · HP 92</span>
+                  <strong id="hAcName">MIRAGE 2000-5</strong>
+                  <span class="h-spec-meta" id="hAcMeta">1 ДВИГ. · 1 ПОДВЕС · HP 88</span>
                 </div>
                 <p id="hAcDesc"></p>
               </div>
@@ -1493,7 +1493,7 @@ Object.assign(HUD, {
     this.tree.tabMod.onclick = () => { SFX.click(); this.treeTab = 'mod'; this.syncTechTreeUI(); };
     this.tree.respec.onclick = () => {
       PROGRESSION.respec();
-      if (!PROGRESSION.isAcUnlocked(GAME.aircraft.id)) GAME.setAircraft('f16');
+      if (!PROGRESSION.isAcUnlocked(GAME.aircraft.id)) GAME.setAircraft(STARTER_AC[0]);
       this.hangarViewId = GAME.aircraft.id;
       this.syncTechTreeUI();
       this.syncHangarUI();
@@ -1612,7 +1612,7 @@ Object.assign(HUD, {
       const b0 = TECH_TREE.acBranches[0];
       const b1 = TECH_TREE.acBranches[1];
       const b2 = TECH_TREE.acBranches[2];
-      const rootNode = b0.nodes[0]; // f16
+      const rootNode = b0.nodes[0]; // starter root
       const cols = [
         { title: b0.title, nodes: b0.nodes.slice(1) },
         { title: b1.title, nodes: b1.nodes },

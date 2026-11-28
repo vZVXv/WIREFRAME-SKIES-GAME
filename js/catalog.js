@@ -30,20 +30,10 @@ const WHEEL_FORM_ORDERS = [
 /* ---- 12 Playable Aircraft with Model-Specific Hardpoint Slots (1..5), Exact Blueprint Mounts & Restricted Arsenals ---- */
 const AIRCRAFT = [
   {
-    id: 'f16', name: 'F-16C VIPER', role: 'ЛЁГКИЙ ИСТРЕБИТЕЛЬ', glyph: 'f16', engines: 1,
-    slots: 3, allowed: ['aim9x', 'aim120', 'agm65', 'mk82', 'cbu87', 'rktl'], defLoadout: ['aim9x', 'mk82', 'rktl'],
-    hardpoints: [{ m: [-0.96, -0.56], pos: 'ml', name: 'ЛЕВОЕ КРЫЛО' }, { m: [0.96, -0.56], pos: 'mr', name: 'ПРАВОЕ КРЫЛО' }, { m: [0.00, -0.25], pos: 'bc', name: 'ЦЕНТР. ПИЛОН' }],
-    desc: 'Базовый однодвигательный многоцелевой истребитель (3 подвеса). Отличный отклик, быстрый крен и универсальность.',
-    hp: 92, thrust: 1.00, topSpd: 1.00, agility: 1.08, roll: 1.14, stallSpd: 14.8, stallKmh: 240, maxKmh: 1650, spinResist: 1.05,
-    nozzleX: 0, nozzleY: 0, nozzleZ: 2.75,
-    gun: { name: 'M61A1 20mm', short: 'M61', cd: 0.070, dmg: 0.20, speed: 196, spread: 0.008, heavy: false, heat: 0.0205, cool: 0.34, ohCool: 0.24 },
-    bars: { spd: 68, agi: 86, arm: 50, stb: 78 }
-  },
-  {
     id: 'mirage', name: 'MIRAGE 2000-5', role: 'ДЕЛЬТА-ПЕРЕХВАТЧИК', glyph: 'mirage', engines: 1,
-    slots: 1, allowed: ['aim9x', 'qaam', 'aim120', 'rktl'], defLoadout: ['aim9x'],
+    slots: 1, allowed: ['aim9x', 'qaam', 'aim120', 'mk82', 'rktl'], defLoadout: ['aim9x'],
     hardpoints: [{ m: [0.00, -0.35], pos: 'br', name: 'ЦЕНТР. ПИЛОН' }],
-    desc: 'Лёгкая однодвигательная бесхвостка: 1 слот обвеса, молниеносный крен и сдвоенные 30-мм пушки DEFA.',
+    desc: 'Базовая лёгкая бесхвостка: 1 слот обвеса, молниеносный крен и сдвоенные 30-мм пушки DEFA.',
     hp: 88, thrust: 1.06, topSpd: 1.10, agility: 1.06, roll: 1.22, stallSpd: 16.4, stallKmh: 250, maxKmh: 1850, spinResist: 0.94,
     nozzleX: 0, nozzleY: 0, nozzleZ: 2.8,
     gun: { name: '2x DEFA 30mm', short: 'DEFA', cd: 0.086, dmg: 0.25, speed: 184, spread: 0.009, heavy: false, heat: 0.0280, cool: 0.33, ohCool: 0.23 },
@@ -58,6 +48,16 @@ const AIRCRAFT = [
     nozzleX: 0, nozzleY: 0, nozzleZ: 2.8,
     gun: { name: 'BK-27 27mm', short: 'BK27', cd: 0.082, dmg: 0.25, speed: 192, spread: 0.007, heavy: false, heat: 0.0255, cool: 0.35, ohCool: 0.25 },
     bars: { spd: 67, agi: 90, arm: 49, stb: 90 }
+  },
+  {
+    id: 'f16', name: 'F-16C VIPER', role: 'ЛЁГКИЙ ИСТРЕБИТЕЛЬ', glyph: 'f16', engines: 1,
+    slots: 3, allowed: ['aim9x', 'aim120', 'agm65', 'mk82', 'cbu87', 'rktl'], defLoadout: ['aim9x', 'mk82', 'rktl'],
+    hardpoints: [{ m: [-0.96, -0.56], pos: 'ml', name: 'ЛЕВОЕ КРЫЛО' }, { m: [0.96, -0.56], pos: 'mr', name: 'ПРАВОЕ КРЫЛО' }, { m: [0.00, -0.25], pos: 'bc', name: 'ЦЕНТР. ПИЛОН' }],
+    desc: 'Многоцелевой однодвигательный истребитель (3 подвеса). Отличный отклик, быстрый крен и универсальность.',
+    hp: 92, thrust: 1.00, topSpd: 1.00, agility: 1.08, roll: 1.14, stallSpd: 14.8, stallKmh: 240, maxKmh: 1650, spinResist: 1.05,
+    nozzleX: 0, nozzleY: 0, nozzleZ: 2.75,
+    gun: { name: 'M61A1 20mm', short: 'M61', cd: 0.070, dmg: 0.20, speed: 196, spread: 0.008, heavy: false, heat: 0.0205, cool: 0.34, ohCool: 0.24 },
+    bars: { spd: 68, agi: 86, arm: 50, stb: 78 }
   },
   {
     id: 'mig31', name: 'MIG-31B FOXHOUND', role: 'ВЫСОТНЫЙ ПЕРЕХВАТЧИК', glyph: 'mig31', engines: 2,
@@ -242,16 +242,16 @@ const TECH_TREE = {
     {
       title: 'ВЕТКА I · ПЕРЕХВАТ И МАНЁВР',
       nodes: [
-        { id: 'f16',    cost: 0, req: null },
-        { id: 'mirage', cost: 2, req: 'f16' },
-        { id: 'gripen', cost: 4, req: 'mirage' },
-        { id: 'mig31',  cost: 6, req: 'gripen' }
+        { id: 'mirage', cost: 0, req: null },
+        { id: 'gripen', cost: 2, req: 'mirage' },
+        { id: 'f16',    cost: 4, req: 'gripen' },
+        { id: 'mig31',  cost: 6, req: 'f16' }
       ]
     },
     {
       title: 'ВЕТКА II · ГОСПОДСТВО В ВОЗДУХЕ',
       nodes: [
-        { id: 'f22',     cost: 4, req: 'f16' },
+        { id: 'f22',     cost: 4, req: 'mirage' },
         { id: 'su35',    cost: 6, req: 'f22' },
         { id: 'su57',    cost: 8, req: 'su35' },
         { id: 'shinden', cost: 10, req: 'su57' }
@@ -260,7 +260,7 @@ const TECH_TREE = {
     {
       title: 'ВЕТКА III · УДАРНАЯ И СТЕЛС-АВИАЦИЯ',
       nodes: [
-        { id: 'f35',  cost: 4, req: 'f16' },
+        { id: 'f35',  cost: 4, req: 'mirage' },
         { id: 'a10',  cost: 6, req: 'f35' },
         { id: 'f117', cost: 8, req: 'a10' },
         { id: 'b2',   cost: 10, req: 'f117' }
@@ -379,7 +379,7 @@ for (const b of TECH_TREE.acBranches)   for (const n of b.nodes) AC_NODE[n.id]  
 for (const b of TECH_TREE.weapBranches) for (const n of b.nodes) WEAP_NODE[n.id] = n;
 for (const b of TECH_TREE.modBranches)  for (const n of b.nodes) MOD_NODE[n.id]  = n;
 
-const STARTER_AC   = ['f16'];
+const STARTER_AC   = ['mirage'];
 const STARTER_WEAP = [];
 const START_SP = 1;
 const SP_PER_LEVEL = 2;
@@ -552,7 +552,7 @@ const PROGRESSION = {
         unlockedAc: this.unlockedAc.slice(),
         unlockedWeap: this.unlockedWeap.slice(),
         unlockedMods: this.unlockedMods.slice(),
-        acId: curAcId || 'f16'
+        acId: curAcId || STARTER_AC[0]
       };
       this.testMode = true;
       this.unlockedAc = AIRCRAFT.map(a => a.id);
@@ -579,7 +579,7 @@ const PROGRESSION = {
         this.unlockedWeap = STARTER_WEAP.slice();
         this.unlockedMods = [];
       }
-      const prevAc = b && b.acId ? b.acId : 'f16';
+      const prevAc = b && b.acId ? b.acId : STARTER_AC[0];
       this.testMode = false;
       this.testBackup = null;
       this.save();

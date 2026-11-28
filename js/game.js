@@ -102,7 +102,7 @@ const GAME = {
   binds: Object.assign({}, DEFAULT_BINDS),
 
   // Hangar: 12 Aircraft + Per-Aircraft Loadouts (1..5 weapon slots) + 3 Passive Tuning Slots
-  acIdx: 0, // F-16C Viper (starter unlocked)
+  acIdx: 0, // Mirage 2000-5 (starter unlocked)
   loadouts: {},
   tuning: {},
   slotCd: [0, 0, 0, 0, 0],
@@ -284,7 +284,7 @@ const GAME = {
   cockpitLeftMfd:   { valid: false, tl: new V3(), tr: new V3(), bl: new V3(), br: new V3() },
   cockpitCenterMfd: { valid: false, tl: new V3(), tr: new V3(), bl: new V3(), br: new V3() },
   cockpitRwrMfd:    { valid: false, tl: new V3(), tr: new V3(), bl: new V3(), br: new V3() },
-  cockpitMeta:      { rwrStyle: 'square', mfdTheme: 'std', acId: 'f16' },
+  cockpitMeta:      { rwrStyle: 'square', mfdTheme: 'std', acId: 'mirage' },
   corridor: { active: false, rolled: false, style: '', gates: [], idx: 0, total: 5, life: 0, clearT: 0, prevPos: new V3(), hasPrev: false },
   beatAcc: 0, beatStep: 0, bossNextKills: 14,
   crashPos: new V3(), feed: [],
@@ -340,7 +340,7 @@ const GAME = {
         this.setAircraft(HUD.hangarViewId);
       }
     } else {
-      const wantAc = (res.acId && PROGRESSION.isAcUnlocked(res.acId)) ? res.acId : 'f16';
+      const wantAc = (res.acId && PROGRESSION.isAcUnlocked(res.acId)) ? res.acId : STARTER_AC[0];
       this.setAircraft(wantAc);
       HUD.hangarViewId = this.aircraft.id;
     }
