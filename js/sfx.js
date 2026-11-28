@@ -14,6 +14,8 @@ const ENGINE_PROFILES = {
   su35:    { f1: 98,  f2: 204, lp: 510, ab: 1.16, whine: 0.92 },
   su57:    { f1: 104, f2: 218, lp: 530, ab: 1.18, whine: 0.98 },
   mig31:   { f1: 92,  f2: 196, lp: 580, ab: 1.30, whine: 1.08 },
+  // Hypersonic combined-cycle turbine-scramjet: deep twin-duct resonance + supersonic ramjet roar transition
+  sr72:    { f1: 80,  f2: 168, lp: 640, ab: 1.46, whine: 1.18, scram: 1.0 },
   // Attack & stealth bombers: iconic turbofan hum / deep stealth drone
   a10:     { f1: 158, f2: 324, lp: 340, ab: 0.65, whine: 1.25 },
   f117:    { f1: 88,  f2: 178, lp: 380, ab: 0.72, whine: 0.72 },
@@ -242,10 +244,12 @@ const SFX = {
     const roarVol = altOff ? 0 : (0.028 + thr * 0.056 + spdNorm * 0.022) * cockpitK * ordK * ev;
     L.roarGain.gain.setTargetAtTime(roarVol, now, altOff ? 0.18 : 0.08);
 
-    // 3. Afterburner crackle & sub-rumble
-    L.abFilt.frequency.setTargetAtTime(210 + ab * 260 + spdNorm * 90, now, 0.07);
-    L.abSub.frequency.setTargetAtTime(48 + ab * 20, now, 0.08);
-    const abVol = ab * 0.078 * prof.ab * cockpitK * ordK * ev;
+    // 3. Afterburner crackle & sub-rumble (+ SR-72 Darkstar high-Mach scramjet transition howl!)
+    const scramAmt = (prof.scram && !altOff) ? clamp((spdNorm - 0.72) / 0.48, 0, 1) * (1 - altF) : 0;
+    const abEff = Math.max(ab, scramAmt * 0.65);
+    L.abFilt.frequency.setTargetAtTime(210 + ab * 260 + spdNorm * 90 + scramAmt * 340, now, 0.07);
+    L.abSub.frequency.setTargetAtTime(48 + ab * 20 + scramAmt * 26, now, 0.08);
+    const abVol = abEff * 0.078 * prof.ab * cockpitK * ordK * ev;
     L.abGain.gain.setTargetAtTime(abVol, now, 0.07);
 
     // 4. Airflow / High-G / Airbrake wind rush

@@ -132,7 +132,7 @@ const GLYPHS = {
        .line([sx * 0.64, 0, 0.55], [sx * 0.58, 0, -0.85]);
     }
   }),
-  // 6) ASF-X Shinden II (1 engine): forward-swept stealth wings, canards, dorsal S-duct intake scoop, canted twin fins + ventral strakes
+  // 6) Su-47 Berkut (forward-swept wing prototype): forward-swept stealth wings, canards, dorsal intake, canted twin fins + ventral strakes
   shinden: glyph(s => {
     flatPoly(s, [
       [0, 2.26], [0.24, 1.25], [0.30, 0.92],
@@ -258,6 +258,35 @@ const GLYPHS = {
        .poly([[sx * 1.04, -0.04, -1.24], [sx * 1.04, 0.64, -1.42], [sx * 1.04, 0.64, -1.72], [sx * 1.04, -0.04, -1.68]], true);
       prism3d(s, sx * 0.72, sx * 0.88, -0.22, -0.02, -0.14, 0.40);
       prism3d(s, sx * 1.32, sx * 1.44, -0.18, -0.02, -0.12, 0.32);
+    }
+  }),
+  // 13) SR-72 Darkstar (2 turbine-scramjet engines): razor-flat hypersonic needle nose, flush recessed stealth cockpit,
+  // twin parallel dorsal engine nacelles with rectangular 2D exhausts, swept trapezoidal wings, central swept fin & rear tail sting
+  sr72: glyph(s => {
+    flatPoly(s, [
+      [0, 2.46], [0.22, 1.56], [0.42, 0.72], [0.54, 0.24],
+      [1.48, -0.82], [1.44, -1.14], [0.58, -1.26], [0.54, -1.52],
+      [0.14, -1.52], [0.08, -1.62], [0, -2.06],
+      [-0.08, -1.62], [-0.14, -1.52], [-0.54, -1.52], [-0.58, -1.26],
+      [-1.44, -1.14], [-1.48, -0.82], [-0.54, 0.24], [-0.42, 0.72], [-0.22, 1.56]
+    ]);
+    // Sleek razor-flat hypersonic dorsal & ventral spine + rear tail sting
+    s.line([0, 0, 2.46], [0, 0.14, 1.30]).line([0, 0.14, 1.30], [0, 0.19, 0.48])
+     .line([0, 0.19, 0.48], [0, 0.16, -0.36]).line([0, 0.16, -0.36], [0, 0.16, -1.46])
+     .line([0, 0.16, -1.46], [0, 0.04, -2.06])
+     .line([0, 0, 2.46], [0, -0.14, 0.72]).line([0, -0.14, 0.72], [0, -0.16, -1.48])
+     .line([0, -0.16, -1.48], [0, -0.02, -2.06]);
+    // Flush recessed low-profile stealth cockpit window on forward spine
+    s.poly([[-0.11, 0.14, 1.18], [0.11, 0.14, 1.18], [0.13, 0.18, 0.68], [-0.13, 0.18, 0.68]], true);
+    // Swept central stealth vertical stabilizer fin (exact side-profile match)
+    s.poly([[0, 0.16, -0.36], [0, 0.66, -1.04], [0, 0.66, -1.32], [0, 0.16, -1.46]], true);
+    // Twin parallel wide dorsal/ventral scramjet engine nacelles, intake grilles & 2D rectangular exhausts
+    for (const sx of [-1, 1]) {
+      prism3d(s, sx * 0.14, sx * 0.50, -0.16, 0.18, -1.52, 0.56, sx * 0.16, sx * 0.46, -1.52, 0.42);
+      s.line([sx * 0.16, 0.18, 0.30], [sx * 0.46, 0.18, 0.30])
+       .line([sx * 0.16, 0.18, 0.14], [sx * 0.46, 0.18, 0.14])
+       .line([sx * 0.14, -0.16, 0.56], [sx * 0.22, 0, 1.56])
+       .line([sx * 0.50, 0, 0.24], [sx * 0.54, 0, -1.26]);
     }
   }),
   // 3D air-superiority fighter (Истребитель — MiG-29 / F-15 / F-14 style): pointed radome, 3D canopy spine, twin intakes/engines, swept wings with tip rails & twin vertical fins

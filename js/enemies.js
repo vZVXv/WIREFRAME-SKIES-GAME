@@ -30,7 +30,8 @@ const ENEMY_TYPES = {
   e_f117:    { cls: 'air', rival: true, ai: 'squad', minLvl: 5, glyph: 'f117',    scale: 2.25, hp: 3, speed: 35, maxSpd: 48, turn: 0.42, names: ['F-117A NIGHTHAWK'], w: 1.1, fires: 'missile', alt: [60, 140], pack: 2, max: 4 },
   e_su57:    { cls: 'air', rival: true, ai: 'squad', minLvl: 6, glyph: 'su57',    scale: 2.25, hp: 3, speed: 45, maxSpd: 63, turn: 0.58, names: ['SU-57 FELON'],      w: 1.5, fires: 'missile', alt: [75, 175], pack: 3, max: 5 },
   e_b2:      { cls: 'air', rival: true, ai: 'squad', minLvl: 6, glyph: 'b2',      scale: 2.65, hp: 5, speed: 34, maxSpd: 46, turn: 0.34, names: ['B-2A SPIRIT'],      w: 0.9, fires: 'missile', alt: [100, 185], pack: 2, max: 3 },
-  e_shinden: { cls: 'air', rival: true, ai: 'squad', minLvl: 7, glyph: 'shinden', scale: 2.25, hp: 4, speed: 46, maxSpd: 64, turn: 0.62, names: ['ASF-X SHINDEN II'], w: 1.2, fires: 'missile', alt: [75, 175], pack: 2, max: 4 }
+  e_shinden: { cls: 'air', rival: true, ai: 'squad', minLvl: 7, glyph: 'shinden', scale: 2.25, hp: 4, speed: 46, maxSpd: 64, turn: 0.62, names: ['SU-47 BERKUT'],     w: 1.2, fires: 'missile', alt: [75, 175], pack: 2, max: 4 },
+  e_sr72:    { cls: 'air', rival: true, ai: 'squad', minLvl: 7, glyph: 'sr72',    scale: 2.35, hp: 3, speed: 54, maxSpd: 72, turn: 0.38, names: ['SR-72 DARKSTAR'],   w: 1.0, fires: 'missile', alt: [100, 195], pack: 2, max: 4 }
 };
 
 const RIVAL_KEYS = Object.keys(ENEMY_TYPES).filter(k => ENEMY_TYPES[k].rival);

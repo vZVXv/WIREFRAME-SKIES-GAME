@@ -1140,7 +1140,8 @@ const HUD = {
 
   /* ---- Authentic Military Fighter Jet HUD ---- */
   drawFighterHUD(p, pullUp) {
-    const ctx = this.hCtx;
+    const hCtx = this.hCtx;
+    let ctx = hCtx;
     if (!ctx) return;
     ctx.clearRect(0, 0, this.hCanvas.width, this.hCanvas.height);
     if (!GAME.alive) return;
@@ -1972,24 +1973,156 @@ const HUD = {
       ctx.restore();
     }
 
-    // Helper: compute 2D affine projection matrix from 3D world quad (tl, tr, bl) into screen canvas space
+    // Helper: true 4-corner 3D perspective-correct MFD warp via cached offscreen buffer + 4x4 3D subdivided triangle mesh
+    // Keeps all 4 corners (tl, tr, bl, br) locked 100% flush inside the 3D cockpit bezel at any Alt Free-Look / Padlock angle!
     const projectMfd = (quad, sw, sh, drawFn) => {
       if (!quad || !quad.valid) return;
-      _hProj.copy(quad.tl).project(camera);
-      const z0 = _hProj.z, x0 = (_hProj.x * 0.5 + 0.5) * W, y0 = (-_hProj.y * 0.5 + 0.5) * H;
-      _hProj.copy(quad.tr).project(camera);
-      const z1 = _hProj.z, x1 = (_hProj.x * 0.5 + 0.5) * W, y1 = (-_hProj.y * 0.5 + 0.5) * H;
-      _hProj.copy(quad.bl).project(camera);
-      const z2 = _hProj.z, x2 = (_hProj.x * 0.5 + 0.5) * W, y2 = (-_hProj.y * 0.5 + 0.5) * H;
-      if (z0 >= 1 || z1 >= 1 || z2 >= 1) return;
-      const a = (x1 - x0) / sw, b = (y1 - y0) / sw;
-      const c = (x2 - x0) / sh, d = (y2 - y0) / sh;
-      const area = Math.abs(a * d - b * c) * sw * sh;
-      if (area <= 200 || area >= W * H * 0.65) return;
-      ctx.save();
-      ctx.transform(a, b, c, d, x0, y0);
-      drawFn(sw, sh);
-      ctx.restore();
+      const N = 4, N1 = N + 1;
+      if (!this._mfdGrid || this._mfdGrid.length !== N1 * N1) {
+        this._mfdGrid = Array.from({ length: N1 * N1 }, () => ({ x: 0, y: 0, ok: false }));
+      }
+      const grid = this._mfdGrid;
+      const tl = quad.tl, tr = quad.tr, bl = quad.bl, br = quad.br;
+      let okCnt = 0, minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+
+      for (let j = 0; j <= N; j++) {
+        const v = j / N, v0 = 1 - v;
+        for (let i = 0; i <= N; i++) {
+          const u = i / N, u0 = 1 - u;
+          const w00 = u0 * v0, w10 = u * v0, w01 = u0 * v, w11 = u * v;
+          _hProj.set(
+            tl.x * w00 + tr.x * w10 + bl.x * w01 + br.x * w11,
+            tl.y * w00 + tr.y * w10 + bl.y * w01 + br.y * w11,
+            tl.z * w00 + tr.z * w10 + bl.z * w01 + br.z * w11
+          ).applyMatrix4(camera.matrixWorldInverse);
+          const pt = grid[j * N1 + i];
+          if (_hProj.z < -0.14) {
+            _hProj.applyMatrix4(camera.projectionMatrix);
+            const sx = (_hProj.x * 0.5 + 0.5) * W;
+            const sy = (-_hProj.y * 0.5 + 0.5) * H;
+            pt.x = sx; pt.y = sy;
+            pt.ok = Number.isFinite(sx) && Number.isFinite(sy) && _hProj.z > -1 && _hProj.z < 1;
+            if (pt.ok) {
+              if (sx < minX) minX = sx;
+              if (sx > maxX) maxX = sx;
+              if (sy < minY) minY = sy;
+              if (sy > maxY) maxY = sy;
+              okCnt++;
+            }
+          } else {
+            pt.ok = false;
+          }
+        }
+      }
+      if (okCnt < 3 || maxX < -4 || minX > W + 4 || maxY < -4 || minY > H + 4) return;
+
+      // Verify at least one front-facing visible triangle exists before rendering the MFD texture
+      let totalArea = 0;
+      for (let j = 0; j < N; j++) {
+        for (let i = 0; i < N; i++) {
+          const p00 = grid[j * N1 + i], p10 = grid[j * N1 + i + 1];
+          const p01 = grid[(j + 1) * N1 + i], p11 = grid[(j + 1) * N1 + i + 1];
+          if (p00.ok && p10.ok && p01.ok) {
+            const det1 = (p10.x - p00.x) * (p01.y - p00.y) - (p10.y - p00.y) * (p01.x - p00.x);
+            if (det1 > 0.5) totalArea += det1 * 0.5;
+          }
+          if (p11.ok && p01.ok && p10.ok) {
+            const det2 = (p01.x - p11.x) * (p10.y - p11.y) - (p01.y - p11.y) * (p10.x - p11.x);
+            if (det2 > 0.5) totalArea += det2 * 0.5;
+          }
+        }
+      }
+      if (totalArea <= 160 || totalArea >= W * H * 0.85) return;
+
+      // Render MFD once onto reusable 2x supersampled scratch canvas (0 per-frame allocations)
+      const mScale = 2;
+      const needW = Math.ceil(sw * mScale) + 4, needH = Math.ceil(sh * mScale) + 4;
+      if (!this._mfdBuf) {
+        const mc = document.createElement('canvas');
+        mc.width = Math.max(512, needW);
+        mc.height = Math.max(512, needH);
+        const mctx = mc.getContext('2d');
+        if (typeof I18N !== 'undefined' && I18N.hookCanvas) I18N.hookCanvas(mctx);
+        this._mfdBuf = mc;
+        this._mfdCtx = mctx;
+      } else if (this._mfdBuf.width < needW || this._mfdBuf.height < needH) {
+        this._mfdBuf.width = Math.max(this._mfdBuf.width, needW);
+        this._mfdBuf.height = Math.max(this._mfdBuf.height, needH);
+      }
+      const mCanvas = this._mfdBuf, mCtx = this._mfdCtx;
+      mCtx.setTransform(mScale, 0, 0, mScale, 0, 0);
+      mCtx.clearRect(0, 0, sw + 2, sh + 2);
+      mCtx.globalAlpha = 1;
+      mCtx.globalCompositeOperation = 'source-over';
+      mCtx.setLineDash([]);
+      mCtx.lineCap = 'square';
+      mCtx.lineJoin = 'miter';
+
+      ctx = mCtx;
+      try {
+        drawFn(sw, sh);
+      } finally {
+        ctx = hCtx;
+      }
+
+      const du = sw / N, dv = sh / N;
+      const maxTriArea = W * H * 0.5;
+      const cTL = grid[0], cTR = grid[N], cBL = grid[N * N1], cBR = grid[N * N1 + N];
+      const clipOuter = cTL.ok && cTR.ok && cBR.ok && cBL.ok;
+
+      hCtx.save();
+      if (clipOuter) {
+        hCtx.beginPath();
+        hCtx.moveTo(cTL.x, cTL.y);
+        hCtx.lineTo(cTR.x, cTR.y);
+        hCtx.lineTo(cBR.x, cBR.y);
+        hCtx.lineTo(cBL.x, cBL.y);
+        hCtx.closePath();
+        hCtx.clip();
+      }
+
+      const warpTri = (x0, y0, x1, y1, x2, y2, a, b, c, d, e, f, dx0, dy0, dw, dh) => {
+        const det = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+        if (det <= 0.25 || det > maxTriArea) return;
+        // Micro-expand triangle 0.65px from centroid to eliminate internal diagonal AA hairlines
+        const mcx = (x0 + x1 + x2) / 3, mcy = (y0 + y1 + y2) / 3;
+        let d0x = x0 - mcx, d0y = y0 - mcy, l0 = Math.hypot(d0x, d0y) || 1;
+        let d1x = x1 - mcx, d1y = y1 - mcy, l1 = Math.hypot(d1x, d1y) || 1;
+        let d2x = x2 - mcx, d2y = y2 - mcy, l2 = Math.hypot(d2x, d2y) || 1;
+        const pad = 0.65;
+        hCtx.save();
+        hCtx.beginPath();
+        hCtx.moveTo(x0 + d0x / l0 * pad, y0 + d0y / l0 * pad);
+        hCtx.lineTo(x1 + d1x / l1 * pad, y1 + d1y / l1 * pad);
+        hCtx.lineTo(x2 + d2x / l2 * pad, y2 + d2y / l2 * pad);
+        hCtx.closePath();
+        hCtx.clip();
+        hCtx.transform(a, b, c, d, e, f);
+        hCtx.drawImage(mCanvas, dx0 * mScale, dy0 * mScale, dw * mScale, dh * mScale, dx0, dy0, dw, dh);
+        hCtx.restore();
+      };
+
+      for (let j = 0; j < N; j++) {
+        const v0 = j * dv, v1 = v0 + dv;
+        const dy0 = Math.max(0, v0 - 1), dh = Math.min(sh, v1 + 1) - dy0;
+        for (let i = 0; i < N; i++) {
+          const p00 = grid[j * N1 + i], p10 = grid[j * N1 + i + 1];
+          const p01 = grid[(j + 1) * N1 + i], p11 = grid[(j + 1) * N1 + i + 1];
+          const u0 = i * du, u1 = u0 + du;
+          const dx0 = Math.max(0, u0 - 1), dw = Math.min(sw, u1 + 1) - dx0;
+          if (p00.ok && p10.ok && p01.ok) {
+            const a = (p10.x - p00.x) / du, b = (p10.y - p00.y) / du;
+            const c = (p01.x - p00.x) / dv, d = (p01.y - p00.y) / dv;
+            warpTri(p00.x, p00.y, p10.x, p10.y, p01.x, p01.y, a, b, c, d, p00.x - a * u0 - c * v0, p00.y - b * u0 - d * v0, dx0, dy0, dw, dh);
+          }
+          if (p11.ok && p01.ok && p10.ok) {
+            const a = (p11.x - p01.x) / du, b = (p11.y - p01.y) / du;
+            const c = (p11.x - p10.x) / dv, d = (p11.y - p10.y) / dv;
+            warpTri(p11.x, p11.y, p01.x, p01.y, p10.x, p10.y, a, b, c, d, p11.x - a * u1 - c * v1, p11.y - b * u1 - d * v1, dx0, dy0, dw, dh);
+          }
+        }
+      }
+      hCtx.restore();
     };
 
     // Live 3D Cockpit Left MFD (SYS: Wireframe Damage Schematic + Breach Halos + Live Hardpoint Dots + AB Glow + CRT Sweep)
@@ -2302,7 +2435,7 @@ const HUD = {
         ctx.lineWidth = 1;
         ctx.beginPath(); ctx.arc(rCx, rCy, pulseR, 0, TAU); ctx.stroke();
 
-        // Outer geometry: Hexagonal (Shinden), Bereza 10-sector arc (MiG-31), or Classic Dual Ring
+        // Outer geometry: Hexagonal (Su-47 / SR-72), Bereza 10-sector arc (MiG-31), or Classic Dual Ring
         ctx.strokeStyle = `rgba(${hr},${hg},${hb},0.34)`; ctx.lineWidth = 1;
         if (isHex) {
           for (const rf of [1.0, 0.54]) {

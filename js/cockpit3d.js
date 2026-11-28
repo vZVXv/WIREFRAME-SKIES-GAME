@@ -315,20 +315,21 @@ Object.assign(GAME, {
     LINES.add(c.x, TERRAIN.height(c.x, c.z - cr) + 0.5, c.z - cr, c.x, TERRAIN.height(c.x, c.z + cr) + 0.5, c.z + cr, PAL.flare, 0.85, 0.85, 1.4);
   },
 
-  /* ---- 12 Unique Precision-Welded 3D Wireframe Aircraft Cockpits (Mode [C] КАБИНА · Build 117) ----
+  /* ---- 13 Unique Precision-Welded 3D Wireframe Aircraft Cockpits (Mode [C] КАБИНА) ----
      Every single playable aircraft has its own authentic cockpit architecture:
-     1) F-16C Viper       : Frameless 360° bubble, right side-stick, WAR HUD + ICP + brow DED, 30° ACES-II
-     2) Mirage 2000-5     : French 3-pane framed delta windscreen, curved-hood VTH HUD, central VTB Radar + brow SERVAL RWR
-     3) JAS 39 Gripen     : Swedish 3-wide portrait EP-17 glass MFD wall, frameless wide HUD, short mini-stick, active canards
+     1) Mirage 2000-5     : French 3-pane framed delta windscreen, curved-hood VTH HUD, central VTB Radar + brow SERVAL RWR
+     2) JAS 39 Gripen     : Swedish 3-wide portrait EP-17 glass MFD wall, frameless wide HUD, short mini-stick, active canards
+     3) F-16C Viper       : Frameless 360° bubble, right side-stick, WAR HUD + ICP + brow DED, 30° ACES-II
      4) MiG-31B Foxhound  : Heavy armored split windscreen w/ center mullion, hooded Zaslon CRT + 6 analog dials + SPO-15 Bereza, box intakes
-     5) F-22A Raptor      : 5th-Gen frameless stealth bubble, pure 4-MFD digital glass (zero dials), side-stick, twin throttles
-     6) Su-35S Flanker    : Panoramic Flanker canopy, nose OLS-35 IRST ball, giant twin widescreen MFI-35 displays, IKSh-1M HUD
-     7) Su-57 Felon       : 5+ Gen stealth clamshell canopy, faceted 101KS-V IRST pod, ultra-wide dual glass wall, SHKS HUD
-     8) ASF-X Shinden II  : Experimental hex-faceted panoramic canopy, angled wraparound 3-panel glass, hex HUD, forward-swept wings
-     9) F-35A Lightning II: Helmet-Display HMD (NO HUD glass!), giant unified edge-to-edge Panoramic Cockpit Display (PCD), side-stick
-    10) A-10C Thunderbolt : Titanium bathtub armored 3-pane flat windscreen, tall narrow HUD, brow round ALR-69 RWR, straight wings + nacelles
-    11) F-117A Nighthawk  : 5-pane flat-faceted stealth diamond windscreen w/ RAM sawtooth seams, center FLIR screen, butterfly V-tail
-    12) B-2A Spirit       : Asymmetric TWO-SEAT strategic bomber flight deck (left pilot + right co-pilot station), 4-lever center throttle, overhead console! */
+     5) SR-72 Darkstar    : Hypersonic narrow recessed visor canopy, thermal Mach brow gauge, low-profile visor HUD, wraparound glass, twin scramjet intakes
+     6) F-22A Raptor      : 5th-Gen frameless stealth bubble, pure 4-MFD digital glass (zero dials), side-stick, twin throttles
+     7) Su-35S Flanker    : Panoramic Flanker canopy, nose OLS-35 IRST ball, giant twin widescreen MFI-35 displays, IKSh-1M HUD
+     8) Su-57 Felon       : 5+ Gen stealth clamshell canopy, faceted 101KS-V IRST pod, ultra-wide dual glass wall, SHKS HUD
+     9) Su-47 Berkut      : Experimental hex-faceted panoramic canopy, angled wraparound 3-panel glass, hex HUD, forward-swept wings
+    10) F-35A Lightning II: Helmet-Display HMD (NO HUD glass!), giant unified edge-to-edge Panoramic Cockpit Display (PCD), side-stick
+    11) A-10C Thunderbolt : Titanium bathtub armored 3-pane flat windscreen, tall narrow HUD, brow round ALR-69 RWR, straight wings + nacelles
+    12) F-117A Nighthawk  : 5-pane flat-faceted stealth diamond windscreen w/ RAM sawtooth seams, center FLIR screen, butterfly V-tail
+    13) B-2A Spirit       : Asymmetric TWO-SEAT strategic bomber flight deck (left pilot + right co-pilot station), 4-lever center throttle, overhead console! */
   drawCockpit3D() {
     const p = SQUAD.planes[0], ac = this.aircraft, id = ac.id;
     _gmR.crossVectors(p.dir, p.up);
@@ -475,6 +476,7 @@ Object.assign(GAME, {
       mirage:  { wL: -0.90, wR: 0.90, sillY: -0.40, crownY: 0.80, hud: 'oval',    stick: 'center', thr: 1, seat: 'mk10',   dials: 2, rwrStyle: 'round',  mfdTheme: 'french', noseL: 4.9, wSpan: 4.4, leadZ: 0.95, tipZ: -2.6, tails: 'single' },
       gripen:  { wL: -0.92, wR: 0.92, sillY: -0.40, crownY: 0.82, hud: 'wide',    stick: 'mini',   thr: 1, seat: 'mk10',   dials: 0, rwrStyle: 'square', mfdTheme: 'gripen', noseL: 4.5, wSpan: 4.3, leadZ: 0.90, tipZ: -2.5, tails: 'single', canards: true },
       mig31:   { wL: -1.04, wR: 1.04, sillY: -0.37, crownY: 0.78, hud: 'soviet',  stick: 'soviet', thr: 2, seat: 'k36',    dials: 6, rwrStyle: 'bereza', mfdTheme: 'soviet', noseL: 5.3, wSpan: 4.7, leadZ: 0.30, tipZ: -2.7, tails: 'twin_v', boxIntakes: true },
+      sr72:    { wL: -0.94, wR: 0.94, sillY: -0.36, crownY: 0.67, hud: 'visor',   stick: 'side',   thr: 2, seat: 'aces',   dials: 0, rwrStyle: 'hex',    mfdTheme: 'hyper',  noseL: 5.8, wSpan: 4.9, leadZ: 0.55, tipZ: -2.7, tails: 'single', scramIntakes: true },
       f22:     { wL: -1.00, wR: 1.00, sillY: -0.41, crownY: 0.86, hud: 'wide',    stick: 'side',   thr: 2, seat: 'aces',   dials: 0, rwrStyle: 'square', mfdTheme: 'raptor', noseL: 4.8, wSpan: 4.8, leadZ: 0.50, tipZ: -2.5, tails: 'canted' },
       su35:    { wL: -1.02, wR: 1.02, sillY: -0.39, crownY: 0.88, hud: 'iksh',    stick: 'soviet', thr: 2, seat: 'k36',    dials: 2, rwrStyle: 'square', mfdTheme: 'soviet', noseL: 5.1, wSpan: 5.1, leadZ: 0.55, tipZ: -2.6, tails: 'twin_v', irst: 'ball' },
       su57:    { wL: -1.04, wR: 1.04, sillY: -0.40, crownY: 0.85, hud: 'shks',    stick: 'soviet', thr: 2, seat: 'k36',    dials: 0, rwrStyle: 'square', mfdTheme: 'felon',  noseL: 5.0, wSpan: 5.1, leadZ: 0.60, tipZ: -2.5, tails: 'canted', irst: 'faceted' },
@@ -575,6 +577,24 @@ Object.assign(GAME, {
       box2d(0.42, browY - 0.055, 0.68, browY - 0.005, 1.50, cHud, 0.72, 1.35);
       for (let k = 0; k < 3; k++) seg(0.44, browY - 0.017 - k * 0.014, 1.498, 0.64 - k * 0.03, browY - 0.017 - k * 0.014, 1.498, cHud, 0.65, 1.0);
     }
+    // SR-72 Darkstar Live Hypersonic Scramjet / Mach Thermal Load Bar along upper right brow!
+    if (id === 'sr72') {
+      box2d(0.40, browY - 0.044, 0.72, browY - 0.004, 1.50, cTrim, 0.64, 1.3);
+      const mNorm = clamp((this.mach - 0.4) / 2.2, 0, 1);
+      const segsM = 8;
+      const litM = Math.round(mNorm * segsM);
+      for (let k = 0; k < segsM; k++) {
+        const sx0 = lerp(0.415, 0.692, k / segsM);
+        const sx1 = sx0 + 0.024;
+        const on = k < litM;
+        const scCol = !on ? cFrame : (k >= 6 ? (fastBlink ? PAL.white : cWarn) : k >= 4 ? cAmber : cHud);
+        box2d(sx0, browY - 0.035, sx1, browY - 0.013, 1.496, scCol, on ? 0.94 : 0.24, on ? 1.55 : 0.9);
+      }
+      if (this.mach >= 1.5) {
+        toWorld(0.68, browY - 0.024, 1.496, _gmP);
+        GLOW.dot(_gmP, 0.55, this.mach >= 2.1 ? PAL.white : cAmber, 0.78);
+      }
+    }
 
     /* =========================================================================
        2. AIRCRAFT-SPECIFIC 3D HUD COMBINER, COLLIMATOR & AoA / CAUTION PILLARS
@@ -582,9 +602,9 @@ Object.assign(GAME, {
     const hzB = 1.66, hzT = 1.49, hyB = yS + 0.06;
     const sheenOff = clamp(this.pRate * 0.04, -0.06, 0.06);
     if (S.hud !== 'none') {
-      const wB = S.hud === 'narrow' ? 0.24 : S.hud === 'wide' || S.hud === 'shks' || S.hud === 'hex' ? 0.34 : 0.30;
-      const wT = S.hud === 'narrow' ? 0.22 : wB * 0.88;
-      const hyT = S.hud === 'narrow' ? 0.29 : S.hud === 'oval' ? 0.24 : 0.26;
+      const wB = S.hud === 'narrow' ? 0.24 : S.hud === 'visor' ? 0.36 : S.hud === 'wide' || S.hud === 'shks' || S.hud === 'hex' ? 0.34 : 0.30;
+      const wT = S.hud === 'narrow' ? 0.22 : S.hud === 'visor' ? 0.32 : wB * 0.88;
+      const hyT = S.hud === 'narrow' ? 0.29 : S.hud === 'visor' ? 0.21 : S.hud === 'oval' ? 0.24 : 0.26;
       // Collimator emitter housing & optical lens rings on glare shield
       box2d(-wB * 0.78, hyB - 0.024, wB * 0.78, hyB + 0.008, hzB, cHud, 0.52, 1.35);
       ringXZ(0, hyB, hzB + 0.01, wB * 0.46, 0.082, 14, cGlass, 0.54, 1.25);
@@ -608,7 +628,7 @@ Object.assign(GAME, {
           seg(arcPts[i][0] * 0.92, arcPts[i][1] - 0.012, arcPts[i][2] + 0.02, arcPts[i][0], arcPts[i][1], arcPts[i][2], cTrim, 0.38, 1.0);
         }
       } else if (S.hud === 'hex') {
-        // Futuristic ASF-X Shinden II floating hexagonal holographic HUD
+        // Futuristic Su-47 Berkut floating hexagonal holographic HUD
         const hexPts = [[-wB, hyB, hzB], [-wB * 1.06, -0.04, hzT + 0.06], [-wT * 0.72, hyT + 0.03, hzT], [wT * 0.72, hyT + 0.03, hzT], [wB * 1.06, -0.04, hzT + 0.06], [wB, hyB, hzB]];
         poly(hexPts, cGlass, 0.52, 1.55, false);
         poly(hexPts.map(pt => [pt[0] * 0.93, pt[1] - 0.015, pt[2] + 0.025]), cHud, 0.28, 1.0, false);
@@ -616,6 +636,10 @@ Object.assign(GAME, {
         // Heavy Soviet MiG-31 armored reflector sight with thick dual side struts & top crossbar
         poly([[-wB, hyB, hzB], [-wT, hyT, hzT], [wT, hyT, hzT], [wB, hyB, hzB]], cTrim, 0.58, 1.9, false);
         poly([[-wB * 0.86, hyB + 0.03, hzB + 0.02], [-wT * 0.86, hyT - 0.04, hzT + 0.02], [wT * 0.86, hyT - 0.04, hzT + 0.02], [wB * 0.86, hyB + 0.03, hzB + 0.02]], cGlass, 0.38, 1.25, false);
+      } else if (S.hud === 'visor') {
+        // Low-profile ultra-wide SR-72 Darkstar hypersonic stealth combiner with beveled corners & twin thermal rails
+        poly([[-wB, hyB, hzB], [-wT, hyT - 0.02, hzT + 0.02], [-wT * 0.74, hyT + 0.02, hzT - 0.02], [wT * 0.74, hyT + 0.02, hzT - 0.02], [wT, hyT - 0.02, hzT + 0.02], [wB, hyB, hzB]], cGlass, 0.50, 1.55, false);
+        seg(-wT * 0.72, hyT - 0.005, hzT - 0.01, wT * 0.72, hyT - 0.005, hzT - 0.01, isAB ? cAmber : cHud, 0.36, 1.15);
       } else if (S.hud === 'faceted') {
         // Angular flat-chamfered F-117A stealth HUD
         poly([[-wB, hyB, hzB], [-wT, hyT - 0.02, hzT], [0, hyT + 0.05, hzT - 0.03], [wT, hyT - 0.02, hzT], [wB, hyB, hzB]], cGlass, 0.46, 1.5, false);
@@ -713,8 +737,15 @@ Object.assign(GAME, {
       mfdPanel(this.cockpitCenterMfd, -0.33, -0.70,  0.33, -0.39, mz + 0.03, mz + 0.03, cUfc, 0.68, 1.6, { buttons: 5 });
       mfdPanel(this.cockpitRadar,      0.38, -0.74,  0.84, -0.39, mz, mz, cRdr, 0.74, 1.7, { buttons: 4, zR: -0.05 });
       mfdPanel(this.cockpitRwrMfd,    -0.20, -0.93,  0.20, -0.73, mz + 0.01, mz - 0.04, cRdr, 0.68, 1.5, {});
+    } else if (id === 'sr72') {
+      // SR-72 DARKSTAR: Sleek Recessed Hypersonic Wraparound Glass Deck + Deep Glare Shroud + Lower Hex RWR
+      box2d(-0.85, -0.76, 0.85, -0.35, mz - 0.035, cFrame, 0.46, 1.25);
+      mfdPanel(this.cockpitLeftMfd,   -0.83, -0.74, -0.35, -0.37, mz + 0.02, mz + 0.02, cSys, 0.76, 1.65, { zL: -0.07, hood: 0.065, buttons: 3 });
+      mfdPanel(this.cockpitCenterMfd, -0.31, -0.68,  0.31, -0.37, mz + 0.04, mz + 0.04, cUfc, 0.70, 1.60, { hood: 0.06 });
+      mfdPanel(this.cockpitRadar,      0.35, -0.74,  0.83, -0.37, mz + 0.02, mz + 0.02, cRdr, 0.78, 1.70, { zR: -0.07, hood: 0.065, buttons: 3 });
+      mfdPanel(this.cockpitRwrMfd,    -0.21, -0.92,  0.21, -0.71, mz + 0.02, mz - 0.04, cRdr, 0.74, 1.55, {});
     } else if (id === 'shinden') {
-      // ASF-X SHINDEN II: Angled Wraparound Futuristic 3-Panel Glass Cockpit + Hex Lower RWR
+      // SU-47 BERKUT: Angled Wraparound Futuristic 3-Panel Glass Cockpit + Hex Lower RWR
       mfdPanel(this.cockpitLeftMfd,   -0.86, -0.75, -0.34, -0.38, mz + 0.02, mz + 0.02, cSys, 0.74, 1.65, { zL: -0.10, buttons: 3 });
       mfdPanel(this.cockpitCenterMfd, -0.30, -0.68,  0.30, -0.39, mz + 0.04, mz + 0.04, cUfc, 0.68, 1.55, { flat: true });
       mfdPanel(this.cockpitRadar,      0.34, -0.75,  0.86, -0.38, mz + 0.02, mz + 0.02, cRdr, 0.76, 1.7,  { zR: -0.10, buttons: 3 });
@@ -821,7 +852,8 @@ Object.assign(GAME, {
       [stx + 0.036, sty + 0.054, stz - 0.014], [stx + 0.028, sty - 0.036, stz]
     ], cHud, 0.60, 1.45, true);
     ringXY(stx, sty + 0.058, stz - 0.016, 0.014, 6, cAmber, 0.72, 1.2);
-    seg(stx, sty + 0.014, stz + 0.006, stx, sty - 0.016, stz + 0.035, this.mouseL ? cWarn : cTrim, this.mouseL ? 0.94 : 0.50, 1.4);
+    const gunHeld = this.isActionDown ? this.isActionDown('fireGun') : this.mouseL;
+    seg(stx, sty + 0.014, stz + 0.006, stx, sty - 0.016, stz + 0.035, gunHeld ? cWarn : cTrim, gunHeld ? 0.94 : 0.50, 1.4);
     if (S.stick === 'soviet') {
       // Russian angled paddle brake lever on front of stick!
       seg(stx, sty - 0.015, stz + 0.015, stx - 0.018, sty - 0.065, stz + 0.048, cAmber, 0.62, 1.3);
@@ -1105,8 +1137,43 @@ Object.assign(GAME, {
       }
       segP(frontArch[3], [0, 0.34, 1.56], cGlass, 0.24, 1.0);
       segP([0, 0.34, 1.56], S_NOSE, cGlass, 0.24, 1.0);
+    } else if (id === 'sr72') {
+      // 5) SR-72 DARKSTAR: LOW-SLUNG HYPERSONIC RECESSED STEALTH VISOR CANOPY + ARMORED THERMAL ROOF SPINE!
+      isSolidTop = true;
+      frontArch = [
+        SL_BOW,
+        [-0.82, 0.25, 1.28],
+        [-0.44, 0.60, 1.18],
+        [ 0.00, crY,  1.12],
+        [ 0.44, 0.60, 1.18],
+        [ 0.82, 0.25, 1.28],
+        SR_BOW
+      ];
+      drawFlushArch(frontArch, 0.048, 0.036, -0.065, cTrim, 0.80, 0.52, 2.35, 1.5);
+      // Wide central hypersonic quartz-glass visor framed by twin sleek canted thermal-shield mullions (no center bar blocking aim!)
+      for (const s of [-1, 1]) {
+        const sCh = s < 0 ? SL_CHK : SR_CHK;
+        const cheekBase = [s * 0.44, yS + 0.06, 1.74];
+        segP(frontArch[s < 0 ? 1 : 5], sCh, cTrim, 0.72, 1.9);
+        segP(frontArch[s < 0 ? 2 : 4], cheekBase, cTrim, 0.78, 2.15);
+        // Inner chamfered thermal-tile visor bezel framing the narrow slit glass
+        seg(s * 0.42, 0.56, 1.17, s * 0.76, 0.24, 1.26, cGlass, 0.42, 1.2);
+        // Subtle glowing stealth seam along upper visor edge
+        seg(s * 0.82, 0.25, 1.28, s * 0.84, 0.36, -0.95, cFrame, 0.44, 1.2);
+      }
+      // Subtle angled thermal quartz glazing sheen across the central forward visor pane
+      segP(frontArch[3], [0, 0.26, 1.56], cGlass, 0.20, 0.95);
+      segP([0, 0.26, 1.56], S_NOSE, cGlass, 0.22, 1.0);
+      // Overhead darkstar hypersonic Mach / thermal-shield ceiling strip (glows cyan/amber past Mach 1!)
+      const ovY = crY - 0.025;
+      poly([[-0.22, ovY, 1.06], [0.22, ovY, 1.06], [0.18, ovY + 0.02, 0.14], [-0.18, ovY + 0.02, 0.14]], cFrame, 0.56, 1.4, true);
+      const ovCol = this.mach >= 1.8 ? (fastBlink ? PAL.white : cAmber) : this.mach >= 1.0 ? cAmber : cHud;
+      for (let k = 0; k < 3; k++) {
+        const ozS = lerp(0.92, 0.34, k / 2);
+        seg(-0.14, ovY + 0.005, ozS, 0.14, ovY + 0.005, ozS, k === 0 && anyAlert ? cWarn : ovCol, 0.54, 1.2);
+      }
     } else if (id === 'shinden') {
-      // 8) ASF-X SHINDEN II: EXPERIMENTAL HEX-FACETED PANORAMIC PROTOTYPE CANOPY!
+      // 9) SU-47 BERKUT: EXPERIMENTAL HEX-FACETED PANORAMIC PROTOTYPE CANOPY!
       frontArch = [
         SL_BOW, [-0.88, 0.34, 1.16], [-0.46, 0.74, 0.96],
         [ 0.00, crY,  0.86],
@@ -1190,7 +1257,7 @@ Object.assign(GAME, {
     const mirZ = isFramelessBubble ? 0.86 : id === 'a10' ? 1.18 : 1.04;
     const mirY = crY - (isFramelessBubble ? 0.10 : 0.08);
     const mirCol = (this.tailThreat > 0 && blink) ? cWarn : cTrim;
-    if (id !== 'f117' && id !== 'b2') {
+    if (id !== 'f117' && id !== 'b2' && id !== 'sr72') {
       poly([[-0.11, mirY, mirZ], [0.11, mirY, mirZ], [0.09, mirY - 0.056, mirZ - 0.01], [-0.09, mirY - 0.056, mirZ - 0.01]], mirCol, this.tailThreat > 0 ? 0.90 : 0.48, 1.4, true);
       seg(0, mirY, mirZ, 0, mirY + 0.055, mirZ - 0.02, cFrame, 0.42, 1.1);
       // Side bow mirrors on framed / Flanker / Warthog canopies
@@ -1202,8 +1269,8 @@ Object.assign(GAME, {
       }
     }
     // Live Standby Whiskey Compass cylinder (rotates with heading!)
-    const cmpY = (id === 'b2' || id === 'f117') ? crY - 0.12 : mirY - 0.092;
-    const cmpZ = (id === 'b2' || id === 'f117') ? 1.12 : mirZ + 0.02;
+    const cmpY = (id === 'b2' || id === 'f117' || id === 'sr72') ? crY - 0.10 : mirY - 0.092;
+    const cmpZ = (id === 'b2' || id === 'f117' || id === 'sr72') ? 1.12 : mirZ + 0.02;
     ringXZ(0, cmpY, cmpZ, 0.036, 0.026, 8, cFrame, 0.48, 1.15);
     const hdgRad = Math.atan2(p.dir.x, p.dir.z);
     const nOff = Math.sin(hdgRad) * 0.028;
@@ -1262,6 +1329,18 @@ Object.assign(GAME, {
         }
       }
     }
+    // SR-72 Darkstar twin parallel low-drag scramjet intake nacelles & compression louvers flanking the cockpit!
+    if (S.scramIntakes) {
+      for (const s of [-1, 1]) {
+        poly([[s * 1.06, -0.44, 1.32], [s * 1.66, -0.52, 1.02], [s * 1.66, -0.82, 1.02], [s * 1.06, -0.74, 1.32]], cTrim, 0.60, 1.55, true);
+        seg(s * 1.66, -0.52, 1.02, s * 1.68, -0.54, -2.35, cFrame, 0.48, 1.4);
+        seg(s * 1.06, -0.44, 1.32, s * 1.14, -0.42, -2.35, cFrame, 0.42, 1.25);
+        for (let k = 1; k <= 3; k++) {
+          const lz = lerp(0.95, 0.25, k / 3);
+          seg(s * 1.12, -0.44, lz, s * 1.62, -0.52, lz - 0.14, isAB ? cAmber : cHud, 0.44, 1.1);
+        }
+      }
+    }
 
     // Welded Nose Radome (anchored strictly to CL_CHK, CR_CHK & C_NOSE!)
     const noseTip = [cxHull, -0.68, S.noseL];
@@ -1280,7 +1359,7 @@ Object.assign(GAME, {
     }
 
     // Cannon Muzzle Flash
-    if (this.mouseL && !this.gunOverheated && this.gunCd > 0.01 && !this.wheelOpen && this.glocT <= 0) {
+    if (gunHeld && !this.gunOverheated && this.gunCd > 0.01 && !this.wheelOpen && this.glocT <= 0) {
       const gx = id === 'a10' ? 0 : this.gunSide * 0.55;
       toWorld(gx, -0.48, 2.35, _gmP);
       GLOW.dot(_gmP, id === 'a10' ? 2.5 : 1.6, PAL.flare, 0.80);
@@ -1319,7 +1398,7 @@ Object.assign(GAME, {
       const ay0 = lerp(wRootA[1], -0.72, 0.52),           ay1 = lerp(wRootA[1], -0.72, 0.88);
       poly([[ax0, ay0, az0 + 0.34], [ax1, ay1, az1 + 0.30], [ax1, ay1 + defl, az1 - 0.18], [ax0, ay0 + defl, az0 - 0.18]], cTrim, 0.54, 1.35, true);
 
-      if (loadArr && loadArr.some(Boolean) && !isB2 && id !== 'f117') {
+      if (loadArr && loadArr.some(Boolean) && !isB2 && id !== 'f117' && id !== 'sr72') {
         const railX = tipX + s * 0.06;
         seg(railX, -0.70, S.tipZ + 0.55, railX, -0.71, S.tipZ - 1.35, cTrim, 0.46, 1.35);
       }

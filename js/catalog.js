@@ -70,6 +70,16 @@ const AIRCRAFT = [
     bars: { spd: 100, agi: 58, arm: 65, stb: 54 }
   },
   {
+    id: 'sr72', name: 'SR-72 DARKSTAR', role: 'ГИПЕРЗВУК. ПЕРЕХВАТЧИК', glyph: 'sr72', engines: 2,
+    slots: 3, allowed: ['aim9x', 'aim120', 'qaam', 'aam4', 'lagm', 'tls'], defLoadout: ['aim120', 'aam4', 'lagm'],
+    hardpoints: [{ m: [-0.72, -0.45], pos: 'ml', name: 'ЛЕВЫЙ ОТСЕК' }, { m: [0.72, -0.45], pos: 'mr', name: 'ПРАВЫЙ ОТСЕК' }, { m: [0.00, -0.18], pos: 'bc', name: 'ГЛАВНЫЙ ОТСЕК' }],
+    desc: 'Гиперзвуковой стелс-перехватчик с ПВРД: рекордная скорость (~2950 км/ч) и 3 внутренних отсека под дальнобойные ракеты.',
+    hp: 116, thrust: 1.42, topSpd: 1.38, agility: 0.86, roll: 0.94, stallSpd: 19.2, stallKmh: 300, maxKmh: 2950, spinResist: 0.88,
+    nozzleX: 0.70, nozzleY: 0.02, nozzleZ: 3.34,
+    gun: { name: '25mm Гиперпушка', short: '25ММ', cd: 0.062, dmg: 0.22, speed: 235, spread: 0.007, heavy: false, heat: 0.0220, cool: 0.36, ohCool: 0.25 },
+    bars: { spd: 100, agi: 64, arm: 63, stb: 58 }
+  },
+  {
     id: 'f22', name: 'F-22A RAPTOR', role: 'СТЕЛС-ИСТРЕБИТЕЛЬ', glyph: 'f22', engines: 2,
     slots: 3, allowed: ['aim9x', 'aim120', 'qaam', 'aam4', 'mk82', 'tls'], defLoadout: ['aim9x', 'aim120', 'mk82'],
     hardpoints: [{ m: [-0.68, -0.25], pos: 'ml', name: 'ЛЕВЫЙ ОТСЕК' }, { m: [0.68, -0.25], pos: 'mr', name: 'ПРАВЫЙ ОТСЕК' }, { m: [0.00, -0.48], pos: 'bc', name: 'ГЛАВНЫЙ ОТСЕК' }],
@@ -100,10 +110,10 @@ const AIRCRAFT = [
     bars: { spd: 85, agi: 94, arm: 58, stb: 74 }
   },
   {
-    id: 'shinden', name: 'ASF-X SHINDEN II', role: 'ПРОТОТИП · ОБР. КРЫЛО', glyph: 'shinden', engines: 1,
+    id: 'shinden', name: 'SU-47 BERKUT', role: 'ПРОТОТИП · ОБР. КРЫЛО', glyph: 'shinden', engines: 1,
     slots: 4, allowed: ['aim9x', 'qaam', 'aim120', 'aam4', 'agm65', 'lagm', 'mk82', 'tls'], defLoadout: ['qaam', 'aam4', 'aim120', 'tls'],
     hardpoints: [{ m: [-1.26, 0.14], pos: 'tl', name: 'ЛЕВ. ВНЕШН. КРЫЛО' }, { m: [1.26, 0.14], pos: 'tr', name: 'ПРАВ. ВНЕШН. КРЫЛО' }, { m: [-0.84, -0.18], pos: 'bl', name: 'ЛЕВ. ВНУТР. КРЫЛО' }, { m: [0.84, -0.18], pos: 'br', name: 'ПРАВ. ВНУТР. КРЫЛО' }],
-    desc: 'Экспериментальный однодвигательный стелс с крылом обратной стреловидности и ПГО. Абсолютная манёвренность в БВБ.',
+    desc: 'Экспериментальный истребитель с крылом обратной стреловидности и ПГО. Абсолютная манёвренность в БВБ.',
     hp: 106, thrust: 1.18, topSpd: 1.16, agility: 1.24, roll: 1.22, stallSpd: 12.8, stallKmh: 215, maxKmh: 2120, spinResist: 1.18,
     nozzleX: 0, nozzleY: 0, nozzleZ: 2.85,
     gun: { name: '25mm GAU-X', short: 'GAUX', cd: 0.068, dmg: 0.28, speed: 204, spread: 0.006, heavy: false, heat: 0.0195, cool: 0.37, ohCool: 0.26 },
@@ -159,6 +169,7 @@ const WING_GEO = {
   mirage:  { rX: 0.36, rLeadZ: 0.56, rTrailZ: -1.18, tX: 1.34, tLeadZ: -1.04, tTrailZ: -1.24 },
   gripen:  { rX: 0.36, rLeadZ: 0.32, rTrailZ: -1.18, tX: 1.34, tLeadZ: -0.85, tTrailZ: -1.14 },
   mig31:   { rX: 0.52, rLeadZ: 0.20, rTrailZ: -1.00, tX: 1.34, tLeadZ: -0.75, tTrailZ: -1.05 },
+  sr72:    { rX: 0.54, rLeadZ: 0.24, rTrailZ: -1.26, tX: 1.48, tLeadZ: -0.82, tTrailZ: -1.14 },
   f22:     { rX: 0.46, rLeadZ: 0.60, rTrailZ: -0.82, tX: 1.46, tLeadZ: -0.35, tTrailZ: -0.95 },
   su35:    { rX: 0.54, rLeadZ: 0.45, rTrailZ: -0.78, tX: 1.60, tLeadZ: -0.55, tTrailZ: -0.92 },
   su57:    { rX: 0.64, rLeadZ: 0.55, rTrailZ: -0.85, tX: 1.64, tLeadZ: -0.45, tTrailZ: -0.95 },
@@ -238,14 +249,15 @@ for (const w of WEAPONS) {
 
 /* ---- Profile Progression & Tech Unlock Tree (3 Aircraft Branches + 3 Weapon Branches) ---- */
 const TECH_TREE = {
+  rootAc: { id: 'mirage', cost: 0, req: null },
   acBranches: [
     {
       title: 'ВЕТКА I · ПЕРЕХВАТ И МАНЁВР',
       nodes: [
-        { id: 'mirage', cost: 0, req: null },
         { id: 'gripen', cost: 2, req: 'mirage' },
         { id: 'f16',    cost: 4, req: 'gripen' },
-        { id: 'mig31',  cost: 6, req: 'f16' }
+        { id: 'mig31',  cost: 6, req: 'f16' },
+        { id: 'sr72',   cost: 10, req: 'mig31' }
       ]
     },
     {
@@ -375,6 +387,7 @@ TECH_TREE.modBranches = [
 ];
 
 const AC_NODE = {}, WEAP_NODE = {}, MOD_NODE = {};
+if (TECH_TREE.rootAc) AC_NODE[TECH_TREE.rootAc.id] = TECH_TREE.rootAc;
 for (const b of TECH_TREE.acBranches)   for (const n of b.nodes) AC_NODE[n.id]   = n;
 for (const b of TECH_TREE.weapBranches) for (const n of b.nodes) WEAP_NODE[n.id] = n;
 for (const b of TECH_TREE.modBranches)  for (const n of b.nodes) MOD_NODE[n.id]  = n;

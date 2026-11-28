@@ -37,23 +37,28 @@ Object.assign(HUD, {
     modal.id = 'hangarModal';
     modal.className = 'ctrl-modal';
 
-    const rosterHtml = TECH_TREE.acBranches.map(br => `
+    const renderRosterItem = id => {
+      const a = AIRCRAFT_BY_ID[id];
+      if (!a) return '';
+      return `
+        <button class="h-ac-item" data-ac="${a.id}">
+          <span class="h-ac-ico">${this.miniJetSVG(a.glyph)}</span>
+          <span class="h-ac-q" aria-hidden="true">?</span>
+          <span class="h-ac-info">
+            <b>${a.name}</b>
+            <small>${a.engines}Д · ${a.slots}С</small>
+          </span>
+          <span class="h-ac-eq" title="Выбран для вылета">★</span>
+        </button>
+      `;
+    };
+    const rootRosterHtml = TECH_TREE.rootAc ? `
+      <div class="h-roster-grp">БАЗОВЫЙ БОРТ</div>
+      ${renderRosterItem(TECH_TREE.rootAc.id)}
+    ` : '';
+    const rosterHtml = rootRosterHtml + TECH_TREE.acBranches.map(br => `
       <div class="h-roster-grp">${br.title}</div>
-      ${br.nodes.map(n => {
-        const a = AIRCRAFT_BY_ID[n.id];
-        if (!a) return '';
-        return `
-          <button class="h-ac-item" data-ac="${a.id}">
-            <span class="h-ac-ico">${this.miniJetSVG(a.glyph)}</span>
-            <span class="h-ac-q" aria-hidden="true">?</span>
-            <span class="h-ac-info">
-              <b>${a.name.split(' ')[0]}</b>
-              <small>${a.engines}Д · ${a.slots}С</small>
-            </span>
-            <span class="h-ac-eq" title="Выбран для вылета">★</span>
-          </button>
-        `;
-      }).join('')}
+      ${br.nodes.map(n => renderRosterItem(n.id)).join('')}
     `).join('');
 
     modal.innerHTML = `
@@ -1470,7 +1475,7 @@ Object.assign(HUD, {
         </div>
 
         <div class="tt-tabs">
-          <button class="tt-tab active" id="ttTabAc">✈ САМОЛЁТЫ <small id="ttAcCnt">1/12</small></button>
+          <button class="tt-tab active" id="ttTabAc">✈ САМОЛЁТЫ <small id="ttAcCnt">1/${AIRCRAFT.length}</small></button>
           <button class="tt-tab" id="ttTabWeap">🚀 ВООРУЖЕНИЕ <small id="ttWeapCnt">0/12</small></button>
           <button class="tt-tab" id="ttTabMod">⚙ ТЮНИНГ <small id="ttModCnt">0/9</small></button>
         </div>
@@ -1609,15 +1614,8 @@ Object.assign(HUD, {
         `;
       };
 
-      const b0 = TECH_TREE.acBranches[0];
-      const b1 = TECH_TREE.acBranches[1];
-      const b2 = TECH_TREE.acBranches[2];
-      const rootNode = b0.nodes[0]; // starter root
-      const cols = [
-        { title: b0.title, nodes: b0.nodes.slice(1) },
-        { title: b1.title, nodes: b1.nodes },
-        { title: b2.title, nodes: b2.nodes }
-      ];
+      const rootNode = TECH_TREE.rootAc || TECH_TREE.acBranches[0].nodes[0];
+      const cols = TECH_TREE.acBranches;
 
       this.tree.body.innerHTML = `
         <div class="tt-root-wrap">
