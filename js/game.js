@@ -1151,8 +1151,8 @@ const GAME = {
       }
 
       if (this.state === 'menu') {
-        if (e.code === 'Enter' || e.code === 'Space') { SFX.click(); this.startPlay(false); }
-        else if (e.code === 'Escape') this.openSettingsDrawer(false);
+        if (e.code === 'Enter' || e.code === 'Space') { SFX.click(); HUD.closeSupport(); this.startPlay(false); }
+        else if (e.code === 'Escape') { HUD.closeSupport(); this.openSettingsDrawer(false); }
         return;
       }
       if (this.state === 'wallpaper') {

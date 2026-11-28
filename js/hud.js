@@ -189,8 +189,24 @@ const HUD = {
           <button class="menu-btn" id="mBtnCredits"><span>✦ АВТОРЫ</span><small>О ПРОЕКТЕ</small></button>
         </div>
         <div class="menu-hint menu-ver">
-          ВЕРСИЯ ИГРЫ: <b>${window.GAME_VERSION || 'BETA v3.0.0 · СБОРКА 130'}</b>
+          ВЕРСИЯ ИГРЫ: <b>${window.GAME_VERSION || 'BETA v3.0.0 · СБОРКА 131'}</b>
         </div>
+      </div>
+      <div class="menu-support" id="menuSupport">
+        <div class="ms-pop" id="mSupportPop">
+          <div class="ms-note">Добровольная поддержка развития игры</div>
+          <a class="ms-link" href="https://boosty.to/zvx/donate" target="_blank" rel="noopener noreferrer">
+            <span class="ms-link-info"><strong data-no-i18n>Boosty</strong><small>Поддержка на Boosty</small></span>
+            <span class="ms-arr">↗</span>
+          </a>
+          <a class="ms-link" href="https://yoomoney.ru/fundraise/1LPL4SLOERU.261126" target="_blank" rel="noopener noreferrer">
+            <span class="ms-link-info"><strong>ЮMoney</strong><small>Перевод через ЮMoney</small></span>
+            <span class="ms-arr">↗</span>
+          </a>
+        </div>
+        <button class="ms-btn" id="mBtnSupport" type="button" aria-expanded="false">
+          <span class="ms-ico">♡</span><span>ПОДДЕРЖАТЬ ПРОЕКТ</span>
+        </button>
       </div>
     `;
     document.body.appendChild(root);
@@ -201,17 +217,37 @@ const HUD = {
       play: q('mBtnPlay'), hangar: q('mBtnHangar'), hangarVal: q('mHangarVal'),
       tree: q('mBtnTree'), treeVal: q('mTreeVal'),
       guide: q('mBtnGuide'), ency: q('mBtnEncy'),
-      settings: q('mBtnSettings'), wall: q('mBtnWall'), credits: q('mBtnCredits')
+      settings: q('mBtnSettings'), wall: q('mBtnWall'), credits: q('mBtnCredits'),
+      support: q('menuSupport'), supportBtn: q('mBtnSupport')
     };
-    this.menu.play.onclick = () => { SFX.unlock(); SFX.click(); GAME.startPlay(false); };
-    this.menu.hangar.onclick = () => { SFX.unlock(); SFX.click(); this.openHangar(); };
-    this.menu.tree.onclick = () => { SFX.unlock(); SFX.click(); this.openTechTree(); };
-    this.menu.guide.onclick = () => { SFX.unlock(); SFX.click(); this.openGuide(); };
-    this.menu.ency.onclick = () => { SFX.unlock(); SFX.click(); this.openEncy(); };
-    this.menu.settings.onclick = () => { SFX.unlock(); SFX.click(); GAME.openSettingsDrawer(true); };
-    this.menu.wall.onclick = () => { SFX.unlock(); SFX.click(); GAME.enterWallpaper(); };
-    this.menu.credits.onclick = () => { SFX.unlock(); SFX.click(); this.openCredits(); };
-    if (this.menu.mpEditCs) this.menu.mpEditCs.onclick = () => { SFX.unlock(); SFX.click(); this.openCallsign(true); };
+    this.menu.play.onclick = () => { SFX.unlock(); SFX.click(); this.closeSupport(); GAME.startPlay(false); };
+    this.menu.hangar.onclick = () => { SFX.unlock(); SFX.click(); this.closeSupport(); this.openHangar(); };
+    this.menu.tree.onclick = () => { SFX.unlock(); SFX.click(); this.closeSupport(); this.openTechTree(); };
+    this.menu.guide.onclick = () => { SFX.unlock(); SFX.click(); this.closeSupport(); this.openGuide(); };
+    this.menu.ency.onclick = () => { SFX.unlock(); SFX.click(); this.closeSupport(); this.openEncy(); };
+    this.menu.settings.onclick = () => { SFX.unlock(); SFX.click(); this.closeSupport(); GAME.openSettingsDrawer(true); };
+    this.menu.wall.onclick = () => { SFX.unlock(); SFX.click(); this.closeSupport(); GAME.enterWallpaper(); };
+    this.menu.credits.onclick = () => { SFX.unlock(); SFX.click(); this.closeSupport(); this.openCredits(); };
+    if (this.menu.mpEditCs) this.menu.mpEditCs.onclick = () => { SFX.unlock(); SFX.click(); this.closeSupport(); this.openCallsign(true); };
+    if (this.menu.supportBtn) {
+      this.menu.supportBtn.onclick = e => {
+        e.stopPropagation();
+        SFX.unlock(); SFX.click();
+        const open = this.menu.support.classList.toggle('open');
+        this.menu.supportBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      };
+      document.addEventListener('click', e => {
+        if (this.menu.support && this.menu.support.classList.contains('open') && !this.menu.support.contains(e.target)) {
+          this.closeSupport();
+        }
+      });
+    }
+  },
+
+  closeSupport() {
+    if (!this.menu || !this.menu.support) return;
+    this.menu.support.classList.remove('open');
+    if (this.menu.supportBtn) this.menu.supportBtn.setAttribute('aria-expanded', 'false');
   },
 
   openControls(from) {
@@ -438,7 +474,9 @@ const HUD = {
 
   applyState() {
     document.body.classList.toggle('mode-wallpaper', GAME.state === 'wallpaper');
-    if (this.menu.root) this.menu.root.classList.toggle('hide', GAME.state !== 'menu' || this.controlsOpen || this.settingsOpen || this.hangarOpen || this.treeOpen || this.guideOpen || this.encyOpen || this.creditsOpen || this.callsignOpen || this.langOpen || this.eaOpen);
+    const menuHidden = GAME.state !== 'menu' || this.controlsOpen || this.settingsOpen || this.hangarOpen || this.treeOpen || this.guideOpen || this.encyOpen || this.creditsOpen || this.callsignOpen || this.langOpen || this.eaOpen;
+    if (menuHidden) this.closeSupport();
+    if (this.menu.root) this.menu.root.classList.toggle('hide', menuHidden);
     if (this.el.root) this.el.root.classList.toggle('off', GAME.state !== 'play');
   },
 
