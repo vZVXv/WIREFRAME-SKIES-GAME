@@ -1280,7 +1280,7 @@ Object.assign(GAME, {
     }
 
     // Cannon Muzzle Flash
-    if (this.mouseL && this.gunCd > 0.01 && !this.wheelOpen && this.glocT <= 0) {
+    if (this.mouseL && !this.gunOverheated && this.gunCd > 0.01 && !this.wheelOpen && this.glocT <= 0) {
       const gx = id === 'a10' ? 0 : this.gunSide * 0.55;
       toWorld(gx, -0.48, 2.35, _gmP);
       GLOW.dot(_gmP, id === 'a10' ? 2.5 : 1.6, PAL.flare, 0.80);

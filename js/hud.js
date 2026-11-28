@@ -214,7 +214,8 @@ const HUD = {
     HUD_FONT_LG = `700 ${Math.round(16 * fMul)}px ${fFam}`;
     if (!this.hCanvas) return;
     const isLow = typeof CFG !== 'undefined' && CFG.graphics === 'low';
-    this.hPR = Math.min(window.devicePixelRatio || 1, isLow ? 1 : 2);
+    this.hPR = (isLow || (rawW * rawH >= 3000 * 1700)) ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+    this._fxGradW = 0; this._fxGradH = 0;
     // Virtual 1080p-normalized logical coordinates so HUD & Fighter Reticle scale identically on 720p, 1080p, 2K & 4K!
     this.hW = rawW / u;
     this.hH = rawH / u;
@@ -259,7 +260,7 @@ const HUD = {
           <button class="menu-btn" id="mBtnCredits"><span>✦ АВТОРЫ</span><small>О ПРОЕКТЕ</small></button>
         </div>
         <div class="menu-hint menu-ver">
-          ВЕРСИЯ ИГРЫ: <b>${window.GAME_VERSION || 'BETA v3.1.2 · СБОРКА 143'}</b>
+          ВЕРСИЯ ИГРЫ: <b>${window.GAME_VERSION || 'BETA v3.1.4 · СБОРКА 145'}</b>
         </div>
       </div>
       <div class="menu-corner-bar" id="menuCorner">
@@ -413,9 +414,17 @@ const HUD = {
       wSlots: [0, 1, 2, 3, 4].map(i => ({ el: q(`wSlot${i}`), key: q(`wKey${i}`), ico: q(`wIco${i}`), name: q(`wName${i}`), fill: q(`wFill${i}`) })),
       modal: q('hudModal'), card: q('hudCard'), title: q('hudModalTitle'), stats: q('hudStats'),
       btnResume: q('btnResume'), btnRestart: q('btnRestart'),
-      btnSettings: q('btnSettings'), btnMenu: q('btnMenu'), autoBtn: q('hudAutoBtn'), deathCredit: q('hudDeathCredit'),
-      canvas3d: q('c'), caOffR: q('caOffR'), caOffB: q('caOffB')
+      btnSettings: q('btnSettings'), btnMenu: q('btnMenu'), autoBtn: q('hudAutoBtn'), deathCredit: q('hudDeathCredit')
     };
+    // Pre-bake 64x64 soft mist puff sprite once (eliminates 42 per-frame radial gradients during cloud fly-through!)
+    const pc = document.createElement('canvas'); pc.width = 64; pc.height = 64;
+    const pg = pc.getContext('2d');
+    const rg = pg.createRadialGradient(32, 32, 3, 32, 32, 32);
+    rg.addColorStop(0.0, 'rgba(244, 251, 255, 0.85)');
+    rg.addColorStop(0.55, 'rgba(228, 242, 255, 0.40)');
+    rg.addColorStop(1.0, 'rgba(228, 242, 255, 0)');
+    pg.fillStyle = rg; pg.fillRect(0, 0, 64, 64);
+    this._cloudPuff = pc;
 
     this.hCanvas = q('hudHorizon');
     this.hCtx = this.hCanvas.getContext('2d');
@@ -468,6 +477,21 @@ const HUD = {
       const kw = `sw${i}`, kc = `sc${i}`;
       if (D[kw] !== wStr) { D[kw] = wStr; s.fill.style.width = wStr; }
       if (D[kc] !== isCd) { D[kc] = isCd; s.el.classList.toggle('cd', isCd); }
+    }
+
+    // Live Gun Heat / Overheat pill ([ЛКМ] M61 + inline bottom heat gauge)
+    if (this.el.wpGun) {
+      const gh = clamp(GAME.gunHeat || 0, 0, 1);
+      const ghPct = Math.round(gh * 100);
+      const gOh = !!GAME.gunOverheated;
+      const gHot = !gOh && gh >= 0.65;
+      const gShort = ac.gun.short;
+      const gTxt = gOh ? `⚠ ${gShort} ПЕРЕГРЕВ ${ghPct}%` : gHot ? `[ЛКМ] ${gShort} · ${ghPct}%` : `[ЛКМ] ${gShort}`;
+      const gCls = gOh ? 'wp-pill gun overheat' : gHot ? 'wp-pill gun hot' : 'wp-pill gun';
+      const ghCss = `${ghPct}%`;
+      if (D.wpGunTxt !== gTxt) { D.wpGunTxt = gTxt; this.el.wpGun.textContent = gTxt; }
+      if (D.wpGunCls !== gCls) { D.wpGunCls = gCls; this.el.wpGun.className = gCls; }
+      if (D.wpGunFill !== ghCss) { D.wpGunFill = ghCss; this.el.wpGun.style.setProperty('--gh', ghCss); }
     }
 
     // Flash toast above weapon prompts
@@ -782,47 +806,13 @@ const HUD = {
     const lockHintOn = GAME.alive && !GAME.paused && GAME.takeoverT <= 0 && !this.controlsOpen && !this.settingsOpen && !this.hangarOpen && !this.treeOpen && !this.debugOpen && !this.dbgAuthOpen && !GAME.ptrLocked && CAM.transDur <= 0;
     if (D.lockHint !== lockHintOn) { D.lockHint = lockHintOn; H.lockHint.classList.toggle('on', lockHintOn); }
 
-    this.updateChroma();
     this.drawRadar(p);
     this.drawFighterHUD(p, pullUp);
   },
 
   clearChroma() {
-    const H = this.el, D = this._dom;
-    if (!H || !H.canvas3d) return;
-    if (D.caOn) {
-      D.caOn = false;
-      H.canvas3d.style.filter = '';
-      if (H.caOffR) { H.caOffR.setAttribute('dx', '0'); H.caOffR.setAttribute('dy', '0'); }
-      if (H.caOffB) { H.caOffB.setAttribute('dx', '0'); H.caOffB.setAttribute('dy', '0'); }
-    }
-  },
-
-  /* ---- Short Chromatic Aberration (RGB-shift) Impulse on Mach 1.0 Breach ---- */
-  updateChroma() {
-    const H = this.el, D = this._dom;
-    if (!H || !H.canvas3d || !H.caOffR || !H.caOffB) return;
-    const cp = (GAME.alive && !GAME.paused && !GAME.ordCam.active && !(CFG.a11y && CFG.a11y.reduceMotion)) ? GAME.chromaPulse : 0;
-    if (cp <= 0.01) {
-      this.clearChroma();
-      return;
-    }
-    // Sharp primary Mach 1.0 snap + brief secondary N-wave rebound
-    const env = Math.pow(cp, 1.45) * (0.82 + 0.28 * Math.sin(cp * Math.PI * 3.0));
-    const dx = Math.max(0, env * 8.5 * (this.uiScale || 1));
-    const dy = dx * 0.16;
-    if (dx <= 0.14) {
-      this.clearChroma();
-      return;
-    }
-    H.caOffR.setAttribute('dx', (-dx).toFixed(2));
-    H.caOffR.setAttribute('dy', (-dy).toFixed(2));
-    H.caOffB.setAttribute('dx', dx.toFixed(2));
-    H.caOffB.setAttribute('dy', dy.toFixed(2));
-    if (!D.caOn) {
-      D.caOn = true;
-      H.canvas3d.style.filter = 'url(#caFilter)';
-    }
+    if (typeof LINES !== 'undefined' && LINES.uniforms && LINES.uniforms.uChroma) LINES.uniforms.uChroma.value = 0;
+    if (typeof TERRAIN !== 'undefined' && TERRAIN.uniforms && TERRAIN.uniforms.uChroma) TERRAIN.uniforms.uChroma.value = 0;
   },
 
   /* ---- Targeting-Pod Frame Overlay while watching Bomb/Missile Cam ---- */
@@ -1232,122 +1222,126 @@ const HUD = {
 
     // 3D Vector Cockpit frame is rendered in true 3D space via GAME.drawCockpit3D()
 
-    // Cloud-Layer Fly-Through: light white edge veil + accelerated streaming fog flakes (~1s surge)
+    // Lazily cache screen-space vignette gradients per viewport size (0 per-frame CanvasGradient allocations!)
+    if ((this._fxGradW !== W || this._fxGradH !== H) && ((typeof ATMOS !== 'undefined' && ATMOS.cloudVeil > 0.01) || GAME.hiSpeedK > 0.008)) {
+      this._fxGradW = W; this._fxGradH = H;
+      const cornerR = Math.hypot(cx, cy), minD = Math.min(W, H);
+      const cvg = ctx.createRadialGradient(cx, cy, minD * 0.36, cx, cy, cornerR * 1.05);
+      cvg.addColorStop(0.0, 'rgba(232, 244, 255, 0)');
+      cvg.addColorStop(0.55, 'rgba(226, 240, 252, 0.15)');
+      cvg.addColorStop(1.0, 'rgba(238, 248, 255, 0.42)');
+      this._cloudVeilGrad = cvg;
+      const svg = ctx.createRadialGradient(cx, cy, minD * 0.38, cx, cy, cornerR * 1.04);
+      svg.addColorStop(0.0, 'rgba(2, 8, 16, 0)');
+      svg.addColorStop(0.62, 'rgba(2, 10, 20, 0.14)');
+      svg.addColorStop(1.0, 'rgba(1, 6, 14, 0.46)');
+      this._speedVigGrad = svg;
+    }
+
+    // Cloud-Layer Fly-Through: cached edge veil + GPU-sprite mist puffs (zero per-frame gradient allocations!)
     if (typeof ATMOS !== 'undefined' && ATMOS.cloudVeil > 0.01 && isFlightCam) {
       const cv = ATMOS.cloudVeil;
-      const cornerR = Math.hypot(cx, cy);
-      const innerR  = Math.min(W, H) * lerp(0.46, 0.31, cv);
       const vpX = hasNose ? lerp(cx, clamp(nx, W * 0.34, W * 0.66), 0.20) : cx;
       const vpY = hasNose ? lerp(cy, clamp(ny, H * 0.34, H * 0.66), 0.20) : cy;
+      const puff = this._cloudPuff;
 
       ctx.save();
-      // 1. Light translucent white mist veil hugging the screen edges & corners (center stays crisp)
-      const veil = ctx.createRadialGradient(cx, cy, innerR, cx, cy, cornerR * 1.05);
-      veil.addColorStop(0.0, 'rgba(232, 244, 255, 0)');
-      veil.addColorStop(0.55, `rgba(226, 240, 252, ${(cv * 0.15).toFixed(3)})`);
-      veil.addColorStop(1.0, `rgba(238, 248, 255, ${(cv * 0.42).toFixed(3)})`);
-      ctx.fillStyle = veil;
-      ctx.fillRect(0, 0, W, H);
-
-      // 2. Soft drifting edge mist clouds around perimeter corners
-      for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * TAU + Math.sin(T * 1.3 + k) * 0.08;
-        const ca = Math.cos(a), sa = Math.sin(a);
-        const px = cx + ca * (W * 0.46), py = cy + sa * (H * 0.46);
-        const rad = Math.min(W, H) * (0.24 + (k % 2) * 0.08);
-        const cg = ctx.createRadialGradient(px, py, rad * 0.08, px, py, rad);
-        cg.addColorStop(0, `rgba(240, 248, 255, ${(cv * 0.20).toFixed(3)})`);
-        cg.addColorStop(1, 'rgba(235, 245, 255, 0)');
-        ctx.fillStyle = cg;
-        ctx.beginPath(); ctx.arc(px, py, rad, 0, TAU); ctx.fill();
+      if (this._cloudVeilGrad) {
+        ctx.globalAlpha = cv;
+        ctx.fillStyle = this._cloudVeilGrad;
+        ctx.fillRect(0, 0, W, H);
       }
-
-      // 3. Accelerated streaming fog flakes / mist wisps whipping outward toward the edges (monotonic phase)
-      const spdK = clamp(p.speed / 30, 0.75, 2.5);
-      const cPhase = GAME.cloudPhase;
-      for (let i = 0; i < CLOUD_WISPS.length; i++) {
-        const w = CLOUD_WISPS[i];
-        const tx = Math.abs(w.ca) > 1e-4 ? ((w.ca > 0 ? W - vpX : vpX) / Math.abs(w.ca)) : 9999;
-        const ty = Math.abs(w.sa) > 1e-4 ? ((w.sa > 0 ? H - vpY : vpY) / Math.abs(w.sa)) : 9999;
-        const edgeD = Math.min(tx, ty);
-        const u = (cPhase * w.spd + w.phase) % 1;
-        const d0 = edgeD * lerp(0.32, 1.06, Math.pow(u, 1.25));
-        const fx0 = vpX + w.ca * d0, fy0 = vpY + w.sa * d0;
-        const env = Math.sin(u * Math.PI) * smoothstep(0.05, 0.42, u);
-        const al = env * cv * w.alpha * (0.28 + 0.26 * w.cornerW);
-        if (al < 0.015) continue;
-
-        const rx = w.size * (0.55 + u * 1.15) * w.stretch * (0.7 + spdK * 0.35);
-        const ry = w.size * (0.26 + u * 0.48);
-        ctx.save();
-        ctx.translate(fx0, fy0);
-        ctx.rotate(Math.atan2(w.sa, w.ca));
-        const fg = ctx.createRadialGradient(0, 0, ry * 0.1, 0, 0, rx);
-        fg.addColorStop(0, `rgba(244, 251, 255, ${(al * 0.85).toFixed(3)})`);
-        fg.addColorStop(0.55, `rgba(228, 242, 255, ${(al * 0.42).toFixed(3)})`);
-        fg.addColorStop(1, 'rgba(228, 242, 255, 0)');
-        ctx.fillStyle = fg;
-        ctx.scale(1, ry / Math.max(1, rx));
-        ctx.beginPath(); ctx.arc(0, 0, rx, 0, TAU); ctx.fill();
-        ctx.restore();
+      if (puff) {
+        // 2. Soft drifting edge mist clouds around perimeter corners (8 sprites)
+        const baseRad = Math.min(W, H) * 0.24;
+        ctx.globalAlpha = cv * 0.24;
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * TAU + Math.sin(T * 1.3 + k) * 0.08;
+          const rad = baseRad * (1 + (k & 1) * 0.32);
+          ctx.drawImage(puff, cx + Math.cos(a) * (W * 0.46) - rad, cy + Math.sin(a) * (H * 0.46) - rad, rad * 2, rad * 2);
+        }
+        // 3. Accelerated streaming fog flakes whipping outward toward the edges (monotonic phase, 0 gradients)
+        const spdK = clamp(p.speed / 30, 0.75, 2.5);
+        const cPhase = GAME.cloudPhase;
+        for (let i = 0; i < CLOUD_WISPS.length; i++) {
+          const w = CLOUD_WISPS[i];
+          const tx = Math.abs(w.ca) > 1e-4 ? ((w.ca > 0 ? W - vpX : vpX) / Math.abs(w.ca)) : 9999;
+          const ty = Math.abs(w.sa) > 1e-4 ? ((w.sa > 0 ? H - vpY : vpY) / Math.abs(w.sa)) : 9999;
+          const edgeD = Math.min(tx, ty);
+          const u = (cPhase * w.spd + w.phase) % 1;
+          const d0 = edgeD * lerp(0.32, 1.06, u * Math.sqrt(u));
+          const env = Math.sin(u * Math.PI) * smoothstep(0.05, 0.42, u);
+          const al = env * cv * w.alpha * (0.28 + 0.26 * w.cornerW);
+          if (al < 0.015) continue;
+          const rx = w.size * (0.55 + u * 1.15) * w.stretch * (0.7 + spdK * 0.35);
+          const ry = w.size * (0.26 + u * 0.48);
+          ctx.globalAlpha = al;
+          ctx.setTransform(sc * w.ca, sc * w.sa, -sc * w.sa, sc * w.ca, (vpX + w.ca * d0) * sc, (vpY + w.sa * d0) * sc);
+          ctx.drawImage(puff, -rx, -ry, rx * 2, ry * 2);
+        }
       }
       ctx.restore();
     }
 
-    // High-Speed Vignette + Corner Radial Speed Lines (> 1500 km/h)
+    // High-Speed Vignette + Batched Corner Radial Speed Lines (> 1500 km/h; 0 per-frame gradients, 2 batched strokes!)
     if (GAME.hiSpeedK > 0.008 && isFlightCam) {
       const sk = GAME.hiSpeedK;
       const vpX = hasNose ? lerp(cx, clamp(nx, W * 0.30, W * 0.70), 0.22) : cx;
       const vpY = hasNose ? lerp(cy, clamp(ny, H * 0.30, H * 0.70), 0.22) : cy;
-      const cornerR = Math.hypot(cx, cy);
-      const innerR  = Math.min(W, H) * lerp(0.47, 0.34, sk);
 
       ctx.save();
-      // 1. Subtle darkened aerodynamic corner vignette (keeps center HUD crystal clear)
-      const vig = ctx.createRadialGradient(cx, cy, innerR, cx, cy, cornerR * 1.04);
-      vig.addColorStop(0.0, 'rgba(2, 8, 16, 0)');
-      vig.addColorStop(0.62, `rgba(2, 10, 20, ${(sk * 0.14).toFixed(3)})`);
-      vig.addColorStop(1.0, `rgba(1, 6, 14, ${(sk * 0.46).toFixed(3)})`);
-      ctx.fillStyle = vig;
-      ctx.fillRect(0, 0, W, H);
+      if (this._speedVigGrad) {
+        ctx.globalAlpha = sk;
+        ctx.fillStyle = this._speedVigGrad;
+        ctx.fillRect(0, 0, W, H);
+      }
 
-      // 2. Streaming radial corner velocity lines (> 1500 km/h -> intensifying toward 2300+ km/h; strictly outward monotonic phase)
       const sPhase = GAME.speedPhase;
+      ctx.globalAlpha = 1;
       ctx.lineCap = 'round';
 
+      // Pass A: softer full streaks; Pass B: bright outer tips (creates clean tapered fade with just 2 batched draw calls!)
+      const lwBase = 1.15 + sk * 0.65;
+      ctx.strokeStyle = `rgba(205, 242, 255, ${(0.18 + sk * 0.24).toFixed(3)})`;
+      ctx.lineWidth = lwBase;
+      ctx.beginPath();
       for (let i = 0; i < SPEED_RAYS.length; i++) {
         const r = SPEED_RAYS[i];
         if (sk <= r.thr) continue;
-        const vis = clamp((sk - r.thr) / Math.max(0.15, 1 - r.thr), 0, 1);
-
-        // Distance from vanishing point to exact viewport edge along ray angle
         const tx = Math.abs(r.ca) > 1e-4 ? ((r.ca > 0 ? W - vpX : vpX) / Math.abs(r.ca)) : 9999;
         const ty = Math.abs(r.sa) > 1e-4 ? ((r.sa > 0 ? H - vpY : vpY) / Math.abs(r.sa)) : 9999;
         const edgeD = Math.min(tx, ty);
-
         const u = (sPhase * r.spd + r.phase) % 1;
-        // Outer head r1 sweeps strictly outward; tail r0 trails behind by len (so braking shortens streaks cleanly without ever reversing!)
         const minHead = lerp(0.84, 0.66, r.cornerW);
         const r1 = edgeD * lerp(minHead, 1.06, u);
         const len = edgeD * (0.09 + sk * 0.17) * r.lenK * (0.72 + 0.55 * r.cornerW);
         const r0 = Math.max(edgeD * lerp(0.70, 0.46, r.cornerW), r1 - len);
         if (r1 - r0 < 6) continue;
-
-        const env = Math.sin(u * Math.PI);
-        const alpha = env * (0.14 + vis * 0.48) * (0.45 + 0.55 * r.cornerW);
-        if (alpha < 0.02) continue;
-
-        const x0 = vpX + r.ca * r0, y0 = vpY + r.sa * r0;
-        const x1 = vpX + r.ca * r1, y1 = vpY + r.sa * r1;
-
-        const grad = ctx.createLinearGradient(x0, y0, x1, y1);
-        grad.addColorStop(0, 'rgba(220, 246, 255, 0)');
-        grad.addColorStop(0.55, `rgba(205, 242, 255, ${(alpha * 0.65).toFixed(3)})`);
-        grad.addColorStop(1, `rgba(255, 255, 255, ${alpha.toFixed(3)})`);
-        ctx.strokeStyle = grad;
-        ctx.lineWidth = r.width * (0.85 + sk * 0.55);
-        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+        ctx.moveTo(vpX + r.ca * r0, vpY + r.sa * r0);
+        ctx.lineTo(vpX + r.ca * r1, vpY + r.sa * r1);
       }
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.24 + sk * 0.36).toFixed(3)})`;
+      ctx.lineWidth = lwBase * 1.18;
+      ctx.beginPath();
+      for (let i = 0; i < SPEED_RAYS.length; i++) {
+        const r = SPEED_RAYS[i];
+        if (sk <= r.thr) continue;
+        const tx = Math.abs(r.ca) > 1e-4 ? ((r.ca > 0 ? W - vpX : vpX) / Math.abs(r.ca)) : 9999;
+        const ty = Math.abs(r.sa) > 1e-4 ? ((r.sa > 0 ? H - vpY : vpY) / Math.abs(r.sa)) : 9999;
+        const edgeD = Math.min(tx, ty);
+        const u = (sPhase * r.spd + r.phase) % 1;
+        const minHead = lerp(0.84, 0.66, r.cornerW);
+        const r1 = edgeD * lerp(minHead, 1.06, u);
+        const len = edgeD * (0.09 + sk * 0.17) * r.lenK * (0.72 + 0.55 * r.cornerW);
+        const r0 = Math.max(edgeD * lerp(0.70, 0.46, r.cornerW), r1 - len);
+        if (r1 - r0 < 6) continue;
+        const rm = lerp(r0, r1, 0.55);
+        ctx.moveTo(vpX + r.ca * rm, vpY + r.sa * rm);
+        ctx.lineTo(vpX + r.ca * r1, vpY + r.sa * r1);
+      }
+      ctx.stroke();
       ctx.restore();
     }
 
@@ -1724,6 +1718,32 @@ const HUD = {
         const hsz = 9;
         ctx.beginPath(); ctx.moveTo(-hsz, -hsz); ctx.lineTo(-4, -4); ctx.moveTo(hsz, -hsz); ctx.lineTo(4, -4); ctx.moveTo(-hsz, hsz); ctx.lineTo(-4, 4); ctx.moveTo(hsz, hsz); ctx.lineTo(4, 4); ctx.stroke();
       }
+
+      // Gun Barrel Thermal Arc around lower reticle rim (instant peripheral feedback without clutter!)
+      if (GAME.gunHeat > 0.02 || GAME.gunOverheated) {
+        const gh = clamp(GAME.gunHeat, 0, 1);
+        const oh = !!GAME.gunOverheated;
+        const arcR = sightR + 6;
+        const span = 112 * DEG;
+        const a0 = Math.PI * 0.5 - span * 0.5;
+        const a1 = Math.PI * 0.5 + span * 0.5;
+        const blinkG = (Math.floor(T * 8) % 2) === 0;
+        const gCol = oh ? (blinkG ? WARN : '#ffffff') : gh >= 0.70 ? AMBER : G;
+
+        ctx.strokeStyle = oh ? 'rgba(255, 82, 51, 0.30)' : G_SOFT;
+        ctx.lineWidth = 2.6 * lwK;
+        ctx.beginPath(); ctx.arc(0, 0, arcR, a0, a1); ctx.stroke();
+
+        ctx.strokeStyle = gCol;
+        ctx.lineWidth = (oh ? 3.2 : 2.8) * lwK;
+        ctx.beginPath(); ctx.arc(0, 0, arcR, a0, a0 + span * gh); ctx.stroke();
+
+        if (oh) {
+          ctx.font = HUD_FONT_SM; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+          ctx.fillStyle = gCol;
+          ctx.fillText('ПЕРЕГРЕВ', 0, arcR + 6);
+        }
+      }
       ctx.restore();
 
       if (!GAME.wheelOpen && GAME.takeoverT <= 0) {
@@ -1868,41 +1888,45 @@ const HUD = {
         ctx.lineWidth = 1.0 + sp * 1.4;
         ctx.beginPath(); ctx.arc(cx, cy, rInner, 0, TAU); ctx.stroke();
 
-        // Peripheral Mach compression rays around the ring
-        const rays = 16;
+        // Peripheral Mach compression rays around the ring (1 batched stroke!)
+        const rays = 16, rTip = rRing + 28 * sp;
+        ctx.beginPath();
         for (let k = 0; k < rays; k++) {
-          const a = (k / rays) * TAU;
-          const ca = Math.cos(a), sa = Math.sin(a);
-          ctx.beginPath();
+          const a = (k / rays) * TAU, ca = Math.cos(a), sa = Math.sin(a);
           ctx.moveTo(cx + ca * rInner, cy + sa * rInner);
-          ctx.lineTo(cx + ca * (rRing + 28 * sp), cy + sa * (rRing + 28 * sp));
-          ctx.stroke();
+          ctx.lineTo(cx + ca * rTip, cy + sa * rTip);
         }
+        ctx.stroke();
       }
 
-      // Brief peripheral Red/Cyan corner burst streaks during Mach 1.0 chromatic aberration spike
-      if (cp > 0.02) {
+      // Brief peripheral Red/Cyan corner burst streaks during Mach 1.0 chromatic aberration spike (2 batched strokes!)
+      if (cp > 0.02 && !rm) {
         const cEnv = cp * cp;
         const cornerD = Math.hypot(cx, cy);
+        const shift = 4.5 * cp, shift15 = shift * 1.5;
         ctx.globalCompositeOperation = 'lighter';
         ctx.lineCap = 'round';
+        ctx.lineWidth = 1.3 + cp * 1.1;
+
+        ctx.strokeStyle = `rgba(255, 58, 88, ${(cEnv * 0.44).toFixed(3)})`;
+        ctx.beginPath();
         for (let i = 0; i < 24; i++) {
           const r = SPEED_RAYS[(i * 2 + 1) % SPEED_RAYS.length];
-          const r0 = cornerD * (0.58 + (i % 3) * 0.07);
-          const r1 = cornerD * 1.02;
-          const shift = 4.5 * cp;
-          ctx.lineWidth = 1.3 + cp * 1.1;
-          ctx.strokeStyle = `rgba(255, 58, 88, ${(cEnv * 0.44).toFixed(3)})`;
-          ctx.beginPath();
+          const r0 = cornerD * (0.58 + (i % 3) * 0.07), r1 = cornerD * 1.02;
           ctx.moveTo(cx + r.ca * r0 - shift, cy + r.sa * r0);
-          ctx.lineTo(cx + r.ca * r1 - shift * 1.5, cy + r.sa * r1);
-          ctx.stroke();
-          ctx.strokeStyle = `rgba(52, 224, 255, ${(cEnv * 0.46).toFixed(3)})`;
-          ctx.beginPath();
-          ctx.moveTo(cx + r.ca * r0 + shift, cy + r.sa * r0);
-          ctx.lineTo(cx + r.ca * r1 + shift * 1.5, cy + r.sa * r1);
-          ctx.stroke();
+          ctx.lineTo(cx + r.ca * r1 - shift15, cy + r.sa * r1);
         }
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(52, 224, 255, ${(cEnv * 0.46).toFixed(3)})`;
+        ctx.beginPath();
+        for (let i = 0; i < 24; i++) {
+          const r = SPEED_RAYS[(i * 2 + 1) % SPEED_RAYS.length];
+          const r0 = cornerD * (0.58 + (i % 3) * 0.07), r1 = cornerD * 1.02;
+          ctx.moveTo(cx + r.ca * r0 + shift, cy + r.sa * r0);
+          ctx.lineTo(cx + r.ca * r1 + shift15, cy + r.sa * r1);
+        }
+        ctx.stroke();
       }
       ctx.restore();
     }
@@ -2160,6 +2184,9 @@ const HUD = {
         } else if (GAME.tailThreat > 0) {
           ctx.fillStyle = blinkM ? WARN : AMBER;
           ctx.fillText(GAME.corridor.active ? `◈ КОРИДОР ${GAME.corridor.idx}/${GAME.corridor.total} · ${GAME.corridor.life.toFixed(1)}С` : '⚠ ВРАГ НА ХВОСТЕ!', SW * 0.5, SH - 11);
+        } else if (GAME.gunOverheated) {
+          ctx.fillStyle = blinkM ? WARN : '#ffffff';
+          ctx.fillText(`⚠ ${GAME.aircraft.gun.short}: ПЕРЕГРЕВ ${Math.round(GAME.gunHeat * 100)}%`, SW * 0.5, SH - 11);
         } else if (GAME.locked) {
           ctx.fillStyle = WARN;
           ctx.fillText('◆ ПУСК · ЗАХВАТ', SW * 0.5, SH - 11);

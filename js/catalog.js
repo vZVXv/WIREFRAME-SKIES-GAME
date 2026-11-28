@@ -36,7 +36,7 @@ const AIRCRAFT = [
     desc: 'Базовый однодвигательный многоцелевой истребитель (3 подвеса). Отличный отклик, быстрый крен и универсальность.',
     hp: 92, thrust: 1.00, topSpd: 1.00, agility: 1.08, roll: 1.14, stallSpd: 14.8, stallKmh: 240, maxKmh: 1650, spinResist: 1.05,
     nozzleX: 0, nozzleY: 0, nozzleZ: 2.75,
-    gun: { name: 'M61A1 20mm', short: 'M61', cd: 0.070, dmg: 0.4, speed: 196, spread: 0.008, heavy: false },
+    gun: { name: 'M61A1 20mm', short: 'M61', cd: 0.070, dmg: 0.4, speed: 196, spread: 0.008, heavy: false, heat: 0.0205, cool: 0.34, ohCool: 0.24 },
     bars: { spd: 68, agi: 86, arm: 50, stb: 78 }
   },
   {
@@ -46,7 +46,7 @@ const AIRCRAFT = [
     desc: 'Лёгкая однодвигательная бесхвостка: 1 слот обвеса, молниеносный крен и сдвоенные 30-мм пушки DEFA.',
     hp: 88, thrust: 1.06, topSpd: 1.10, agility: 1.06, roll: 1.22, stallSpd: 16.4, stallKmh: 250, maxKmh: 1850, spinResist: 0.94,
     nozzleX: 0, nozzleY: 0, nozzleZ: 2.8,
-    gun: { name: '2x DEFA 30mm', short: 'DEFA', cd: 0.086, dmg: 0.5, speed: 184, spread: 0.009, heavy: false },
+    gun: { name: '2x DEFA 30mm', short: 'DEFA', cd: 0.086, dmg: 0.5, speed: 184, spread: 0.009, heavy: false, heat: 0.0280, cool: 0.33, ohCool: 0.23 },
     bars: { spd: 76, agi: 85, arm: 48, stb: 68 }
   },
   {
@@ -56,7 +56,7 @@ const AIRCRAFT = [
     desc: 'Компактный однодвигательный истребитель с канардами (2 подвеса). Высочайшая стойкость к штопору и точный пилотаж.',
     hp: 90, thrust: 0.96, topSpd: 0.98, agility: 1.12, roll: 1.16, stallSpd: 13.6, stallKmh: 225, maxKmh: 1620, spinResist: 1.24,
     nozzleX: 0, nozzleY: 0, nozzleZ: 2.8,
-    gun: { name: 'BK-27 27mm', short: 'BK27', cd: 0.082, dmg: 0.5, speed: 192, spread: 0.007, heavy: false },
+    gun: { name: 'BK-27 27mm', short: 'BK27', cd: 0.082, dmg: 0.5, speed: 192, spread: 0.007, heavy: false, heat: 0.0255, cool: 0.35, ohCool: 0.25 },
     bars: { spd: 67, agi: 90, arm: 49, stb: 90 }
   },
   {
@@ -66,7 +66,7 @@ const AIRCRAFT = [
     desc: 'Рекордная скорость и мощнейший форсаж. 2 слота под дальнобойные ракеты перехвата — без бомбовой нагрузки.',
     hp: 120, thrust: 1.28, topSpd: 1.26, agility: 0.80, roll: 0.86, stallSpd: 18.8, stallKmh: 290, maxKmh: 2450, spinResist: 0.80,
     nozzleX: 0.52, nozzleY: 0, nozzleZ: 2.85,
-    gun: { name: 'ГШ-6-23 23mm', short: 'ГШ23', cd: 0.056, dmg: 0.3, speed: 215, spread: 0.011, heavy: false },
+    gun: { name: 'ГШ-6-23 23mm', short: 'ГШ23', cd: 0.056, dmg: 0.3, speed: 215, spread: 0.011, heavy: false, heat: 0.0215, cool: 0.36, ohCool: 0.24 },
     bars: { spd: 100, agi: 58, arm: 65, stb: 54 }
   },
   {
@@ -76,7 +76,7 @@ const AIRCRAFT = [
     desc: 'Двухдвигательный стелс 5-го поколения (3 внутренних отсека). Ставка на воздушный бой и точечные удары.',
     hp: 105, thrust: 1.06, topSpd: 1.06, agility: 1.04, roll: 1.05, stallSpd: 15.2, stallKmh: 240, maxKmh: 1950, spinResist: 1.08,
     nozzleX: 0.48, nozzleY: 0, nozzleZ: 2.7,
-    gun: { name: 'M61A2 20mm', short: 'M61', cd: 0.070, dmg: 0.4, speed: 196, spread: 0.007, heavy: false },
+    gun: { name: 'M61A2 20mm', short: 'M61', cd: 0.070, dmg: 0.4, speed: 196, spread: 0.007, heavy: false, heat: 0.0195, cool: 0.36, ohCool: 0.25 },
     bars: { spd: 81, agi: 84, arm: 57, stb: 80 }
   },
   {
@@ -86,7 +86,7 @@ const AIRCRAFT = [
     desc: 'Тяжёлый истребитель с ОВТ (4 подвеса): лучший радиус виража, но легко сорвать в штопор на малой скорости.',
     hp: 98, thrust: 1.10, topSpd: 1.08, agility: 1.16, roll: 1.12, stallSpd: 14.5, stallKmh: 230, maxKmh: 1920, spinResist: 0.90,
     nozzleX: 0.56, nozzleY: 0, nozzleZ: 2.75,
-    gun: { name: 'ГШ-30-1 30mm', short: 'ГШ30', cd: 0.090, dmg: 0.5, speed: 185, spread: 0.007, heavy: false },
+    gun: { name: 'ГШ-30-1 30mm', short: 'ГШ30', cd: 0.090, dmg: 0.5, speed: 185, spread: 0.007, heavy: false, heat: 0.0310, cool: 0.32, ohCool: 0.22 },
     bars: { spd: 79, agi: 96, arm: 53, stb: 64 }
   },
   {
@@ -96,7 +96,7 @@ const AIRCRAFT = [
     desc: '4 слота универсального вооружения, сверхманёвренность и высокая скорость — охотник на асов и супербоссов.',
     hp: 108, thrust: 1.14, topSpd: 1.15, agility: 1.14, roll: 1.14, stallSpd: 14.4, stallKmh: 230, maxKmh: 2050, spinResist: 0.98,
     nozzleX: 0.60, nozzleY: 0, nozzleZ: 2.75,
-    gun: { name: '9-А1-4071К 30mm', short: '30ММ', cd: 0.084, dmg: 0.5, speed: 190, spread: 0.007, heavy: false },
+    gun: { name: '9-А1-4071К 30mm', short: '30ММ', cd: 0.084, dmg: 0.5, speed: 190, spread: 0.007, heavy: false, heat: 0.0265, cool: 0.34, ohCool: 0.24 },
     bars: { spd: 85, agi: 94, arm: 58, stb: 74 }
   },
   {
@@ -106,7 +106,7 @@ const AIRCRAFT = [
     desc: 'Экспериментальный однодвигательный стелс с крылом обратной стреловидности и ПГО. Абсолютная манёвренность в БВБ.',
     hp: 106, thrust: 1.18, topSpd: 1.16, agility: 1.24, roll: 1.22, stallSpd: 12.8, stallKmh: 215, maxKmh: 2120, spinResist: 1.18,
     nozzleX: 0, nozzleY: 0, nozzleZ: 2.85,
-    gun: { name: '25mm GAU-X', short: 'GAUX', cd: 0.068, dmg: 0.5, speed: 204, spread: 0.006, heavy: false },
+    gun: { name: '25mm GAU-X', short: 'GAUX', cd: 0.068, dmg: 0.5, speed: 204, spread: 0.006, heavy: false, heat: 0.0195, cool: 0.37, ohCool: 0.26 },
     bars: { spd: 88, agi: 99, arm: 57, stb: 88 }
   },
   {
@@ -116,7 +116,7 @@ const AIRCRAFT = [
     desc: 'Мощнейший одиночный двигатель F135 и 4 ударных слота под тяжёлые бомбы и высокоточные ракеты.',
     hp: 112, thrust: 1.08, topSpd: 1.02, agility: 0.98, roll: 1.00, stallSpd: 15.2, stallKmh: 240, maxKmh: 1700, spinResist: 1.14,
     nozzleX: 0, nozzleY: 0, nozzleZ: 2.75,
-    gun: { name: 'GAU-22 25mm', short: 'GAU22', cd: 0.075, dmg: 0.5, speed: 190, spread: 0.008, heavy: false },
+    gun: { name: 'GAU-22 25mm', short: 'GAU22', cd: 0.075, dmg: 0.5, speed: 190, spread: 0.008, heavy: false, heat: 0.0225, cool: 0.34, ohCool: 0.24 },
     bars: { spd: 70, agi: 76, arm: 61, stb: 84 }
   },
   {
@@ -126,7 +126,7 @@ const AIRCRAFT = [
     desc: '5 подвесов! Бронированный штурмовик с 30-мм GAU-8, тоннами бомб и минимальной скоростью сваливания.',
     hp: 158, thrust: 0.82, topSpd: 0.78, agility: 0.94, roll: 0.88, stallSpd: 11.8, stallKmh: 195, maxKmh: 706, spinResist: 1.38,
     nozzleX: 0.92, nozzleY: 0.55, nozzleZ: 2.2,
-    gun: { name: 'GAU-8 30mm', short: 'GAU8', cd: 0.066, dmg: 0.7, speed: 180, spread: 0.012, heavy: true },
+    gun: { name: 'GAU-8 30mm', short: 'GAU8', cd: 0.066, dmg: 0.7, speed: 180, spread: 0.012, heavy: true, heat: 0.0155, cool: 0.30, ohCool: 0.21 },
     bars: { spd: 29, agi: 70, arm: 85, stb: 94 }
   },
   {
@@ -136,7 +136,7 @@ const AIRCRAFT = [
     desc: 'Гранёный тактический стелс-бомбардировщик: 3 внутренних ударных отсека, высокая устойчивость и точные ночные налёты.',
     hp: 132, thrust: 0.90, topSpd: 0.88, agility: 0.88, roll: 0.92, stallSpd: 13.0, stallKmh: 230, maxKmh: 993, spinResist: 1.30,
     nozzleX: 0.44, nozzleY: 0, nozzleZ: 2.25,
-    gun: { name: '20mm Стелс-блок', short: '20ММ', cd: 0.078, dmg: 0.4, speed: 192, spread: 0.009, heavy: false },
+    gun: { name: '20mm Стелс-блок', short: '20ММ', cd: 0.078, dmg: 0.4, speed: 192, spread: 0.009, heavy: false, heat: 0.0280, cool: 0.29, ohCool: 0.21 },
     bars: { spd: 41, agi: 66, arm: 71, stb: 92 }
   },
   {
@@ -146,7 +146,7 @@ const AIRCRAFT = [
     desc: 'Летающее крыло: колоссальная живучесть (185 HP), 5 внутренних бомбоотсеков под любые бомбы и крылатые ракеты.',
     hp: 185, thrust: 0.88, topSpd: 0.84, agility: 0.74, roll: 0.74, stallSpd: 11.2, stallKmh: 215, maxKmh: 970, spinResist: 1.48,
     nozzleX: 0.95, nozzleY: 0.05, nozzleZ: 1.55,
-    gun: { name: '30mm Оборона', short: '30ММ', cd: 0.082, dmg: 0.6, speed: 188, spread: 0.011, heavy: true },
+    gun: { name: '30mm Оборона', short: '30ММ', cd: 0.082, dmg: 0.6, speed: 188, spread: 0.011, heavy: true, heat: 0.0235, cool: 0.31, ohCool: 0.22 },
     bars: { spd: 40, agi: 52, arm: 100, stb: 98 }
   }
 ];
@@ -289,7 +289,7 @@ const TUNING_MODS = [
   { id: 'flares_ext',   name: 'ДОП. КАССЕТА ЛТЦ',  short: 'ЛТЦ×2',  tag: '2x ЗАРЯДА ЛТЦ',       cat: 'eng', icon: 'flares', cost: 10, req: 'actuators',    desc: 'Дополнительная кассета тепловых ловушек: позволяет применить [X] дважды подряд до перезарядки.' },
   { id: 'seeker',       name: 'БЫСТРАЯ ГСН',       short: 'ГСН',    tag: '−25% ЗАХВАТ / +15% ДЛ', cat: 'wpn', icon: 'seeker', cost: 10, req: null,           desc: 'Улучшенная головка самонаведения: −25% времени захвата ракет и +15% дальности ГСН.' },
   { id: 'pylon_reload', name: 'АВТОМАТ ПОДВЕСОВ',  short: 'КД−36%', tag: '−36% КД ПОДВЕСОВ',    cat: 'wpn', icon: 'reload', cost: 10, req: 'seeker',       desc: 'Ускоренная подготовка пилонов: сокращает перезарядку всех ракет, бомб и спецсистем на 36%.' },
-  { id: 'gun_cool',     name: 'ОХЛАЖДЕНИЕ ПУШКИ',  short: 'ПУШКА',  tag: '+18% ТЕМП / +15% УРН', cat: 'wpn', icon: 'guncool',cost: 10, req: 'pylon_reload', desc: 'Усиленный блок стволов курсовой пушки: +18% скорострельности и +15% урона снарядов.' }
+  { id: 'gun_cool',     name: 'ОХЛАЖДЕНИЕ ПУШКИ',  short: 'ПУШКА',  tag: '+18% ТЕМП / +15% УРН', cat: 'wpn', icon: 'guncool',cost: 10, req: 'pylon_reload', desc: 'Усиленный блок стволов с отводом тепла: +18% темп, +15% урон, −28% нагрева и +35% охлаждение пушки.' }
 ];
 const TUNING_BY_ID = {};
 for (const m of TUNING_MODS) TUNING_BY_ID[m.id] = m;

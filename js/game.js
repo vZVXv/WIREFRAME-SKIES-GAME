@@ -95,6 +95,8 @@ const GAME = {
       lockRangeMul: has('seeker')       ? 1.15 : 1.0,
       gunCdMul:     has('gun_cool')     ? 0.84 : 1.0,
       gunDmgMul:    has('gun_cool')     ? 1.15 : 1.0,
+      gunHeatMul:   has('gun_cool')     ? 0.72 : 1.0,
+      gunCoolMul:   has('gun_cool')     ? 1.35 : 1.0,
       weapCdMul:    has('pylon_reload') ? 0.64 : 1.0
     };
   },
@@ -159,7 +161,7 @@ const GAME = {
 
   // Input & weapons
   keys: {}, mouseL: false, mouseR: false,
-  gunCd: 0, gunSide: 1, fireGap: 0, mslSide: 1,
+  gunCd: 0, gunHeat: 0, gunOverheated: false, gunHeatDelay: 0, gunJamCd: 0, gunSmokeT: 0, gunSide: 1, fireGap: 0, mslSide: 1,
   flareCd: 0, flareCharges: 1, flareGap: 0,
   bullets: [], bi: 0,
 
@@ -576,7 +578,7 @@ const GAME = {
     if (this.state === 'play' && this.alive) this.hp = Math.max(1, Math.round((this.hp / prevMax) * this.maxHp));
     else this.hp = this.maxHp;
     this.activeSlot = clamp(this.activeSlot, 0, this.aircraft.slots - 1);
-    this.slotCd = [0, 0, 0, 0, 0]; this.slotFlash = [0, 0, 0, 0, 0]; this.slotVisCd = [0, 0, 0, 0, 0];
+    this.slotCd = [0, 0, 0, 0, 0]; this.slotFlash = [0, 0, 0, 0, 0]; this.slotVisCd = [0, 0, 0, 0, 0]; this.gunHeat = 0; this.gunOverheated = false; this.gunHeatDelay = 0; this.gunJamCd = 0; this.gunSmokeT = 0;
     this.flareCharges = this.getTuningBonuses().flareMax; this.flareCd = 0; this.flareGap = 0;
     this.lockProgress = 0; this.locked = false; this.wasLocked = false;
     if (typeof HUD !== 'undefined' && HUD.hangarSlot >= this.aircraft.slots) HUD.hangarSlot = 0;
@@ -925,7 +927,7 @@ const GAME = {
     this.stalling = false; this.buffet = 0;
     this.inSpin = false; this.spinEnergy = 0; this.spinGrace = 1.5; this.spinAlarmT = 0;
     this.activeSlot = clamp(this.activeSlot, 0, this.aircraft.slots - 1);
-    this.slotCd = [0, 0, 0, 0, 0]; this.slotFlash = [0, 0, 0, 0, 0]; this.slotVisCd = [0, 0, 0, 0, 0]; this.fireGap = 0; this.flareCd = 0; this.flareGap = 0; this.flareCharges = this.getTuningBonuses().flareMax; this.gunCd = 0;
+    this.slotCd = [0, 0, 0, 0, 0]; this.slotFlash = [0, 0, 0, 0, 0]; this.slotVisCd = [0, 0, 0, 0, 0]; this.fireGap = 0; this.flareCd = 0; this.flareGap = 0; this.flareCharges = this.getTuningBonuses().flareMax; this.gunCd = 0; this.gunHeat = 0; this.gunOverheated = false; this.gunHeatDelay = 0; this.gunJamCd = 0; this.gunSmokeT = 0;
     this.laserT = 0; this.tlsSlot = -1; this.rktQueue = 0; this.rktAcc = 0; this.rktSlot = -1;
     this.lastBomb = null; this.lastBombWasOn = false;
     this.lastMissile = null; this.lastMissileWasOn = false;
@@ -2018,18 +2020,50 @@ const GAME = {
   /* ---- Weapons: Gun (LMB always!), Bombs (Space ONLY when selected!), Guided Missiles & Specials (RMB/F) ---- */
   fireGun() {
     const p = SQUAD.planes[0], g = this.aircraft.gun, tb = this.getTuningBonuses();
+    if (this.gunOverheated && !this.noCooldown) {
+      if (this.gunJamCd <= 0) {
+        this.gunJamCd = 0.42;
+        SFX.gunJam();
+      }
+      return;
+    }
     this.gunCd = g.cd * tb.gunCdMul;
     this.gunSide = -this.gunSide;
-    _gmR.crossVectors(p.dir, p.up).normalize();
+    _gmR.crossVectors(p.dir, p.up);
+    if (_gmR.lengthSq() < 1e-4) _gmR.set(1, 0, 0); else _gmR.normalize();
     const xOff = this.aircraft.id === 'a10' ? 0 : this.gunSide * 1.1;
     _gmP.copy(p.pos).addScaledVector(p.dir, 3.4).addScaledVector(_gmR, xOff).addScaledVector(p.up, -0.35);
     const b = this.bullets[this.bi]; this.bi = (this.bi + 1) % this.bullets.length;
     b.on = true; b.p.copy(_gmP); b.prev.copy(_gmP); b.dmg = g.dmg * tb.gunDmgMul;
-    const sp = g.spread;
+    // Hot barrels slightly widen dispersion above 60% heat
+    const heatSpread = 1 + clamp((this.gunHeat - 0.60) / 0.40, 0, 1) * 0.45;
+    const sp = g.spread * heatSpread;
     b.v.copy(p.dir).add(_gmD.set(rand(-sp, sp), rand(-sp, sp), rand(-sp, sp))).normalize().multiplyScalar(g.speed).add(p.vel);
     b.life = 1.35;
     this.recoilZ = Math.min(0.055, this.recoilZ + (g.heavy ? 0.026 : 0.014));
     if (g.heavy) SFX.cannon30(); else SFX.gun();
+
+    if (!this.noCooldown) {
+      const hStep = (g.heat != null ? g.heat : 0.023) * tb.gunHeatMul;
+      this.gunHeat = Math.min(1, this.gunHeat + hStep);
+      this.gunHeatDelay = 0.26;
+      if (this.gunHeat >= 1) {
+        this.gunHeat = 1;
+        this.gunOverheated = true;
+        this.gunJamCd = 0.55;
+        this.gunSmokeT = 0;
+        SFX.gunOverheat();
+        this.flashWeapHint(`⚠ ${g.short}: ПЕРЕГРЕВ СТВОЛА! ОХЛАЖДЕНИЕ...`, true);
+        // Immediate hot vent puff from the overheated barrel
+        for (let k = 0; k < 4; k++) {
+          GLOW.spawn(_gmP, {
+            c: k === 0 ? PAL.flare : PAL.white,
+            s: rand(0.9, 1.8), life: rand(0.28, 0.52),
+            v: _gmV.copy(p.vel).multiplyScalar(0.55).addScaledVector(p.dir, rand(2, 8)).add(_gmT.set(rand(-2.5, 2.5), rand(-1.5, 3.0), rand(-2.5, 2.5)))
+          });
+        }
+      }
+    }
   },
 
   splashDamage(center, radius, dmg, color, ground) {
@@ -2501,6 +2535,38 @@ const GAME = {
     this.runT += dt;
 
     if (this.gunCd > 0) this.gunCd -= dt;
+    if (this.gunJamCd > 0) this.gunJamCd = Math.max(0, this.gunJamCd - dt);
+    if (this.noCooldown) {
+      this.gunHeat = 0; this.gunOverheated = false; this.gunHeatDelay = 0;
+    } else if (this.gunHeat > 0 || this.gunOverheated) {
+      const gCfg = this.aircraft.gun, tbG = this.getTuningBonuses(), pG = SQUAD.planes[0];
+      if (!this.gunOverheated && this.gunHeatDelay > 0) {
+        this.gunHeatDelay = Math.max(0, this.gunHeatDelay - dt);
+      } else {
+        const airFlow = 0.92 + clamp(pG.speed / 68, 0, 0.24);
+        const rate = (this.gunOverheated ? (gCfg.ohCool || 0.23) : (gCfg.cool || 0.34)) * tbG.gunCoolMul * airFlow;
+        this.gunHeat = Math.max(0, this.gunHeat - rate * dt);
+        if (this.gunOverheated && this.gunHeat <= 0) {
+          this.gunOverheated = false;
+          SFX.gunCooled();
+        }
+      }
+      if (this.gunOverheated) {
+        this.gunSmokeT -= dt;
+        if (this.gunSmokeT <= 0) {
+          this.gunSmokeT = 0.085;
+          _gmR.crossVectors(pG.dir, pG.up);
+          if (_gmR.lengthSq() < 1e-4) _gmR.set(1, 0, 0); else _gmR.normalize();
+          const xOff = this.aircraft.id === 'a10' ? 0 : this.gunSide * 0.9;
+          _gmP.copy(pG.pos).addScaledVector(pG.dir, 3.2).addScaledVector(_gmR, xOff).addScaledVector(pG.up, -0.35);
+          GLOW.spawn(_gmP, {
+            c: this.gunHeat > 0.55 ? PAL.flare : PAL.white,
+            s: 0.45 + this.gunHeat * 0.55, life: 0.26,
+            v: _gmV.copy(pG.vel).multiplyScalar(0.5).add(_gmT.set(rand(-1.8, 1.8), rand(-1.0, 2.2), rand(-1.8, 1.8)))
+          });
+        }
+      }
+    }
     if (this.fireGap > 0) this.fireGap -= dt;
     if (this.flareGap > 0) this.flareGap = Math.max(0, this.flareGap - dt);
     const flareMax = this.getTuningBonuses().flareMax;

@@ -135,10 +135,10 @@ const LINES = {
     const at = (k, n) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(N * n), n); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); return a.array; };
     this.A = at('iA', 3); this.B = at('iB', 3); this.CA = at('iCA', 3); this.CB = at('iCB', 3); this.W = at('iW', 1);
     g.instanceCount = 0;
-    this.uniforms = { uRes: { value: new THREE.Vector2(1, 1) }, uPR: { value: 1 } };
+    this.uniforms = { uRes: { value: new THREE.Vector2(1, 1) }, uPR: { value: 1 }, uChroma: { value: 0 } };
     const m = new THREE.ShaderMaterial({ uniforms: this.uniforms, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
       vertexShader: `
-        attribute vec3 iA, iB, iCA, iCB; attribute float iW; uniform vec2 uRes; uniform float uPR;
+        attribute vec3 iA, iB, iCA, iCB; attribute float iW; uniform vec2 uRes; uniform float uPR; uniform float uChroma;
         varying vec3 vC; varying float vS, vH, vR;
         void main(){
           mat4 pv = projectionMatrix * viewMatrix;
@@ -150,20 +150,37 @@ const LINES = {
           vec2 sa = a.xy / a.w * uRes, sb = b.xy / b.w * uRes, d = sb - sa;
           d = length(d) > 1e-4 ? normalize(d) : vec2(1.0, 0.0);
           vec2 n = vec2(-d.y, d.x);
-          float hw = iW * uPR * 0.5, R = hw + (3.0 + iW * 2.0) * uPR;
+          float hw = iW * uPR * 0.5, R0 = hw + (3.0 + iW * 2.0) * uPR, R = R0 + uChroma;
           vec4 p = mix(a, b, position.x);
           vec2 off = n * position.y * R + d * (position.x * 2.0 - 1.0) * hw;
           p.xy += off / uRes * p.w;
-          vC = mix(iCA, iCB, position.x); vS = position.y * R; vH = hw; vR = R;
+          vC = mix(iCA, iCB, position.x); vS = position.y * R; vH = hw; vR = R0;
           gl_Position = p;
         }`,
       fragmentShader: `
-        varying vec3 vC; varying float vS, vH, vR;
+        varying vec3 vC; varying float vS, vH, vR; uniform float uChroma;
         void main(){
-          float d = abs(vS);
-          float core = 1.0 - smoothstep(vH - 0.6, vH + 0.6, d);
-          float halo = 1.0 - smoothstep(vH, vR, d); halo *= halo * 0.45;
-          gl_FragColor = vec4(vC * (core + halo), 1.0);
+          if (uChroma > 0.05) {
+            float dR = abs(vS - uChroma);
+            float dG = abs(vS);
+            float dB = abs(vS + uChroma);
+            float hR = 1.0 - smoothstep(vH, vR, dR);
+            float hG = 1.0 - smoothstep(vH, vR, dG);
+            float hB = 1.0 - smoothstep(vH, vR, dB);
+            float eR = (1.0 - smoothstep(vH - 0.6, vH + 0.6, dR)) + hR * hR * 0.45;
+            float eG = (1.0 - smoothstep(vH - 0.6, vH + 0.6, dG)) + hG * hG * 0.45;
+            float eB = (1.0 - smoothstep(vH - 0.6, vH + 0.6, dB)) + hB * hB * 0.45;
+            float cm = clamp(uChroma * 0.25, 0.0, 1.0);
+            float lum = max(vC.r, max(vC.g, vC.b));
+            float rCh = mix(vC.r, max(vC.r, lum * 0.68), cm);
+            float bCh = mix(vC.b, max(vC.b, lum * 0.72), cm);
+            gl_FragColor = vec4(rCh * eR, vC.g * eG, bCh * eB, 1.0);
+          } else {
+            float d = abs(vS);
+            float core = 1.0 - smoothstep(vH - 0.6, vH + 0.6, d);
+            float halo = 1.0 - smoothstep(vH, vR, d); halo *= halo * 0.45;
+            gl_FragColor = vec4(vC * (core + halo), 1.0);
+          }
         }`
     });
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 2; scene.add(this.mesh);
@@ -195,9 +212,10 @@ const LINES = {
       this.add(px, py, pz, x, y, z, c, a, a, w); px = x; py = y; pz = z;
     }
   },
-  end(width, height, pr) {
+  end(width, height, pr, chromaPx) {
     const g = this.mesh.geometry; g.instanceCount = this.n;
     this.uniforms.uRes.value.set(width / 2, height / 2); this.uniforms.uPR.value = pr;
+    this.uniforms.uChroma.value = chromaPx || 0;
     for (const k of ['iA', 'iB', 'iCA', 'iCB', 'iW']) { const at = g.attributes[k]; at.needsUpdate = true; at.updateRange.offset = 0; at.updateRange.count = Math.max(1, this.n) * at.itemSize; }
   }
 };

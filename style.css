@@ -398,7 +398,27 @@ body.mode-wallpaper .hud-autopilot { display: block; opacity: 1; visibility: vis
   border: 1px solid rgba(var(--hud-rgb), .42);
   color: var(--hud);
 }
-.wp-pill.gun { opacity: .86; }
+.wp-pill.gun {
+  position: relative; overflow: hidden; opacity: .90;
+  padding-bottom: 5px;
+}
+.wp-pill.gun::after {
+  content: ''; position: absolute; left: 0; bottom: 0; height: 2.5px;
+  width: var(--gh, 0%); background: var(--hud);
+  transition: width .05s linear;
+}
+.wp-pill.gun.hot {
+  border-color: #ffe6a0; color: #fff6d6;
+  background: rgba(45, 34, 8, 0.78);
+}
+.wp-pill.gun.hot::after { background: #ffe6a0; }
+.wp-pill.gun.overheat {
+  border-color: var(--warn); color: #ffffff; opacity: 1;
+  background: rgba(var(--warn-rgb), .74);
+  box-shadow: 0 0 14px rgba(var(--warn-rgb), .75);
+  animation: hudBlink .48s steps(2) infinite;
+}
+.wp-pill.gun.overheat::after { background: #ffffff; }
 .wp-pill.dim { opacity: .72; border-color: rgba(var(--hud-rgb), .28); }
 .wp-pill.ready {
   border-color: var(--hud); color: #eafff0;

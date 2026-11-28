@@ -116,7 +116,7 @@ const TERRAIN = {
       uOrigin: { value: new THREE.Vector2() }, uGridOrigin: { value: new THREE.Vector2() }, uCam: { value: new V3() },
       uGrid: { value: PAL.grid }, uLandFill: { value: PAL.landFill }, uLand: { value: PAL.land }, uBg: { value: PAL.bg },
       uFog: { value: new THREE.Vector2(700, 2600) }, uFlash: { value: 0 },
-      uTime: { value: 0 }, uStorm: { value: 0 }
+      uTime: { value: 0 }, uStorm: { value: 0 }, uChroma: { value: 0 }
     };
 
     // LOW quality: 1-layer classic static water + land (only 1 vnoise on sea pixels, 3 on land pixels)
@@ -125,7 +125,7 @@ const TERRAIN = {
       vertexShader: LAND_VS_LOW,
       fragmentShader: NOISE_GLSL + `
         varying vec3 vP; varying vec4 vNoiseA; varying float vCityN; uniform vec3 uCam;
-        uniform vec2 uOrigin, uGridOrigin; uniform vec3 uGrid, uLandFill, uLand, uBg; uniform vec2 uFog; uniform float uFlash;
+        uniform vec2 uOrigin, uGridOrigin; uniform vec3 uGrid, uLandFill, uLand, uBg; uniform vec2 uFog; uniform float uFlash, uChroma;
         float lineAA(float v, float w){ float d = abs(fract(v - 0.5) - 0.5) / max(fwidth(v), 1e-4); return 1.0 - clamp(d - w, 0.0, 1.0); }
         void main(){
           vec2 p = vP.xz + uOrigin;
@@ -187,6 +187,15 @@ const TERRAIN = {
           float fog = 1.0 - smoothstep(uFog.x, uFog.y, distance(vP, uCam));
           vec3 skyBg = uBg + vec3(0.45, 0.50, 0.58) * uFlash;
           vec3 litSurf = surf + vec3(0.28, 0.32, 0.38) * uFlash;
+          if (uChroma > 0.05) {
+            vec2 chOff = dFdx(gp) * (uChroma * 1.8);
+            float gFade = 1.0 - smoothstep(0.08, 0.30, px / 40.0);
+            float rG = max(lineAA((gp.x + chOff.x) / 40.0, 0.20), lineAA((gp.y + chOff.y) / 40.0, 0.20)) * gFade;
+            float bG = max(lineAA((gp.x - chOff.x) / 40.0, 0.20), lineAA((gp.y - chOff.y) / 40.0, 0.20)) * gFade;
+            float cK = clamp(uChroma * 0.14, 0.0, 0.75);
+            litSurf.r += rG * cK * 0.45;
+            litSurf.b += bG * cK * 0.55;
+          }
           gl_FragColor = vec4(mix(skyBg, litSurf, fog), 1.0);
         }`
     });
@@ -198,7 +207,7 @@ const TERRAIN = {
       fragmentShader: NOISE_GLSL + `
         varying vec3 vP; varying vec4 vNoiseA; varying float vCityN; varying float vWave;
         uniform vec3 uCam; uniform vec2 uOrigin, uGridOrigin;
-        uniform vec3 uGrid, uLandFill, uLand, uBg; uniform vec2 uFog; uniform float uFlash, uTime;
+        uniform vec3 uGrid, uLandFill, uLand, uBg; uniform vec2 uFog; uniform float uFlash, uTime, uChroma;
         float lineAA(float v, float w){ float d = abs(fract(v - 0.5) - 0.5) / max(fwidth(v), 1e-4); return 1.0 - clamp(d - w, 0.0, 1.0); }
         void main(){
           vec2 p = vP.xz + uOrigin;
@@ -273,6 +282,15 @@ const TERRAIN = {
           float fog = 1.0 - smoothstep(uFog.x, uFog.y, distance(vP, uCam));
           vec3 skyBg = uBg + vec3(0.45, 0.50, 0.58) * uFlash;
           vec3 litSurf = surf + vec3(0.28, 0.32, 0.38) * uFlash;
+          if (uChroma > 0.05) {
+            vec2 chOff = dFdx(gpw) * (uChroma * 1.8);
+            float gFade = 1.0 - smoothstep(0.08, 0.30, px / 40.0);
+            float rG = max(lineAA((gpw.x + chOff.x) / 40.0, 0.20), lineAA((gpw.y + chOff.y) / 40.0, 0.20)) * gFade;
+            float bG = max(lineAA((gpw.x - chOff.x) / 40.0, 0.20), lineAA((gpw.y - chOff.y) / 40.0, 0.20)) * gFade;
+            float cK = clamp(uChroma * 0.14, 0.0, 0.75);
+            litSurf.r += rG * cK * 0.45;
+            litSurf.b += bG * cK * 0.55;
+          }
           gl_FragColor = vec4(mix(skyBg, litSurf, fog), 1.0);
         }`
     });

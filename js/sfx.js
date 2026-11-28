@@ -328,6 +328,22 @@ const SFX = {
     this.tone('square', 225, 76, 0.045, 0.036);
     this.noiseBurst('brown', 'lowpass', 950, 210, 0.8, 0.075, 0.095, 0.003);
   },
+  gunOverheat() {
+    // Metallic bolt lock + pressurized thermal steam hiss + subtle warning tone
+    this.tone('square', 320, 120, 0.07, 0.065);
+    this.noiseBurst('white', 'bandpass', 3600, 1400, 1.6, 0.58, 0.095, 0.018);
+    this.tone('triangle', 620, 440, 0.14, 0.048, 0.04);
+  },
+  gunJam() {
+    // Dry metallic trigger click while cannon is locked out cooling
+    this.tone('square', 460, 220, 0.035, 0.045);
+    this.noiseBurst('white', 'highpass', 2400, 1800, 1.5, 0.03, 0.035, 0.002);
+  },
+  gunCooled() {
+    // Crisp two-tone ready chirp when barrel finishes cooling
+    this.tone('sine', 680, 920, 0.065, 0.042);
+    this.tone('sine', 980, 1220, 0.075, 0.045, 0.065);
+  },
   missile() {
     this.noiseBurst('white', 'bandpass', 1800, 520, 0.9, 0.42, 0.13, 0.015);
     this.tone('triangle', 540, 115, 0.30, 0.085);

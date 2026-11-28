@@ -154,8 +154,15 @@ function draw() {
   const c = renderer.domElement;
   const a11yLine = (CFG.a11y && CFG.a11y.lineScale) ? clamp(CFG.a11y.lineScale / 100, 1.0, 2.0) : 1;
   const lineScale = clamp((c.height / 1080) * a11yLine, 0.72, 4.2);
-  LINES.end(c.width, c.height, lineScale); GLOW.end(camera, c.height);
+  let chromaPx = 0;
+  if (GAME.state === 'play' && GAME.alive && !GAME.paused && !GAME.ordCam.active && GAME.chromaPulse > 0.01 && !(CFG.a11y && CFG.a11y.reduceMotion)) {
+    const cp = GAME.chromaPulse;
+    const env = Math.pow(cp, 1.45) * (0.82 + 0.28 * Math.sin(cp * Math.PI * 3.0));
+    chromaPx = Math.max(0, env * 6.5 * clamp(c.height / 1080, 0.72, 2.6));
+  }
+  LINES.end(c.width, c.height, lineScale, chromaPx); GLOW.end(camera, c.height);
   TERRAIN.update(camera, CAM.focus);
+  if (TERRAIN.uniforms && TERRAIN.uniforms.uChroma) TERRAIN.uniforms.uChroma.value = chromaPx;
   renderer.render(scene, camera);
 }
 
