@@ -433,6 +433,12 @@ const SFX = {
     this.noiseBurst('brown', 'lowpass', 280 + k * 240, 52, 0.8, 1.95, 0.24 * k, 0.04);
     this.noiseBurst('white', 'bandpass', 900, 160, 0.9, 0.32, 0.09 * k, 0.008);
   },
+  heatRumble(intensity) {
+    // Muffled low-frequency distant intra-cloud rumble before main lightning strike
+    const k = clamp(intensity || 0.45, 0.15, 0.85);
+    this.noiseBurst('brown', 'lowpass', 170 + k * 95, 42, 0.7, 1.15, 0.095 * k, 0.12);
+    this.noiseBurst('white', 'bandpass', 520, 180, 0.9, 0.22, 0.025 * k, 0.03);
+  },
 
   /* ---- Avionics, Radar, Warnings & UI ---- */
   seek(progress) {

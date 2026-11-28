@@ -64,8 +64,20 @@ Object.assign(HUD, {
         </div>
 
         <div class="h-stage" id="hStage">
-          <svg class="h-bp-svg" id="hBpSvg" viewBox="0 0 720 356" preserveAspectRatio="xMidYMid meet"></svg>
+          <canvas class="h-3d-canvas" id="h3dCanvas"></canvas>
           <div class="h-stage-slots" id="hStageSlots"></div>
+          <div class="h-3d-bar" id="h3dBar">
+            <button class="h3d-btn active" data-hview="iso" title="Ракурс 3/4">3/4</button>
+            <button class="h3d-btn" data-hview="belly" title="Осмотр пилонов и отсеков снизу">НИЗ</button>
+            <button class="h3d-btn" data-hview="top" title="Чертёж сверху">ВЕРХ</button>
+            <button class="h3d-btn" data-hview="side" title="Профиль сбоку">БОК</button>
+            <button class="h3d-btn h3d-spin active" id="h3dAuto" title="Автовращение модели">↻</button>
+          </div>
+          <div class="h-3d-zoom" id="h3dZoom">
+            <span class="h3d-hint">ЛКМ · ВРАЩЕНИЕ</span>
+            <button class="h3d-btn" id="h3dOut" title="Отдалить">−</button>
+            <button class="h3d-btn" id="h3dIn" title="Приблизить">+</button>
+          </div>
           <div class="h-lock-bar" id="hLockBar"></div>
           <div class="h-test-toast" id="hTestToast"></div>
         </div>
@@ -100,7 +112,10 @@ Object.assign(HUD, {
     this.hangar = {
       modal, back: q('hangarBtnBack'), treeBtn: q('hangarBtnTree'), prev: q('hPrevAc'), next: q('hNextAc'),
       tabs: Array.from(modal.querySelectorAll('.h-tab')),
-      bpSvg: q('hBpSvg'), stageSlots: q('hStageSlots'), lockBar: q('hLockBar'), testToast: q('hTestToast'),
+      stage: q('hStage'), canvas3d: q('h3dCanvas'), stageSlots: q('hStageSlots'),
+      bar3d: q('h3dBar'), zoom3d: q('h3dZoom'), autoBtn: q('h3dAuto'),
+      viewBtns: Array.from(modal.querySelectorAll('[data-hview]')),
+      lockBar: q('hLockBar'), testToast: q('hTestToast'),
       acName: q('hAcName'), acMeta: q('hAcMeta'), acDesc: q('hAcDesc'), acBars: q('hAcBars'),
       bayTitle: q('hangarBayTitle'), defLoad: q('hangarDefLoad'), weapGrid: q('hWeapGrid'),
       modTitle: q('hangarModTitle'), modClear: q('hangarModClear'), tuningSlots: q('hTuningSlots'), modGrid: q('hModGrid')
@@ -121,6 +136,189 @@ Object.assign(HUD, {
     this.hangar.treeBtn.onclick = () => { SFX.click(); this.openTechTree(); };
     this.hangar.back.onclick = () => { SFX.click(); this.closeHangar(); };
     modal.onclick = e => { if (e.target === modal) { SFX.click(); this.closeHangar(); } };
+
+    this.initHangar3D();
+  },
+
+  initHangar3D() {
+    const cv = this.hangar.canvas3d;
+    if (!cv) return;
+    const h3 = this.hangar3d = {
+      ctx: cv.getContext('2d'),
+      yaw: 2.42, pitch: 0.42, zoom: 1.0,
+      tYaw: 2.42, tPitch: 0.42, tZoom: 1.0,
+      velYaw: 0, velPitch: 0,
+      autoSpin: true, view: 'iso',
+      dragging: false, moved: false,
+      lastX: 0, lastY: 0, downX: 0, downY: 0,
+      hoverSlot: -1, canvasHover: -1,
+      raf: 0, lastMs: 0,
+      ac: null, loadout: [], unlocked: true, revealed: true,
+      slotPts: [],
+      colTmp: new THREE.Color()
+    };
+
+    const PRESETS = {
+      iso:   { yaw: 2.42,  pitch: 0.42,  auto: true },
+      belly: { yaw: 2.52,  pitch: -0.48, auto: false },
+      top:   { yaw: 0.00,  pitch: 1.48,  auto: false },
+      side:  { yaw: -1.57, pitch: 0.08,  auto: false }
+    };
+    const syncBar = () => {
+      for (const b of this.hangar.viewBtns) b.classList.toggle('active', b.dataset.hview === h3.view);
+      if (this.hangar.autoBtn) this.hangar.autoBtn.classList.toggle('active', !!h3.autoSpin);
+    };
+    const setView = (v) => {
+      const pr = PRESETS[v] || PRESETS.iso;
+      h3.view = v;
+      // Shortest angular turn to target yaw
+      const dY = Math.atan2(Math.sin(pr.yaw - h3.yaw), Math.cos(pr.yaw - h3.yaw));
+      h3.tYaw = h3.yaw + dY;
+      h3.tPitch = pr.pitch;
+      h3.velYaw = 0; h3.velPitch = 0;
+      h3.autoSpin = pr.auto;
+      syncBar();
+    };
+    this._setHangar3DView = setView;
+
+    for (const b of this.hangar.viewBtns) {
+      b.onclick = () => { SFX.click(); setView(b.dataset.hview); };
+    }
+    if (this.hangar.autoBtn) {
+      this.hangar.autoBtn.onclick = () => {
+        SFX.click();
+        h3.autoSpin = !h3.autoSpin;
+        if (h3.autoSpin) { h3.velYaw = 0; h3.velPitch = 0; }
+        syncBar();
+      };
+    }
+    const zOut = document.getElementById('h3dOut'), zIn = document.getElementById('h3dIn');
+    if (zOut) zOut.onclick = () => { SFX.click(); h3.tZoom = clamp(h3.tZoom - 0.14, 0.72, 1.55); };
+    if (zIn)  zIn.onclick  = () => { SFX.click(); h3.tZoom = clamp(h3.tZoom + 0.14, 0.72, 1.55); };
+
+    const toVirtual = (e) => {
+      const r = cv.getBoundingClientRect();
+      return {
+        x: ((e.clientX - r.left) / Math.max(1, r.width)) * 720,
+        y: ((e.clientY - r.top) / Math.max(1, r.height)) * 356
+      };
+    };
+    const pickPylon = (vx, vy) => {
+      if (!h3.revealed || !h3.slotPts.length) return -1;
+      let best = -1, bestD2 = 28 * 28;
+      for (let i = 0; i < h3.slotPts.length; i++) {
+        const pt = h3.slotPts[i];
+        if (!pt) continue;
+        const dx = vx - pt.x, dy = vy - pt.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < bestD2) { bestD2 = d2; best = i; }
+      }
+      return best;
+    };
+
+    cv.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || !h3.revealed) return;
+      h3.dragging = true; h3.moved = false;
+      h3.downX = h3.lastX = e.clientX;
+      h3.downY = h3.lastY = e.clientY;
+      h3.velYaw = 0; h3.velPitch = 0;
+      cv.classList.add('dragging');
+      if (cv.setPointerCapture) { try { cv.setPointerCapture(e.pointerId); } catch (err) {} }
+    });
+
+    cv.addEventListener('pointermove', e => {
+      if (h3.dragging) {
+        const dx = e.clientX - h3.lastX, dy = e.clientY - h3.lastY;
+        h3.lastX = e.clientX; h3.lastY = e.clientY;
+        if (!h3.moved && Math.hypot(e.clientX - h3.downX, e.clientY - h3.downY) > 4) {
+          h3.moved = true;
+          h3.autoSpin = false;
+          h3.view = 'custom';
+          syncBar();
+        }
+        if (h3.moved) {
+          const k = 0.0085 / Math.max(0.6, this.uiScale || 1);
+          h3.tYaw += dx * k;
+          h3.tPitch = clamp(h3.tPitch + dy * k, -1.25, 1.52);
+          h3.velYaw = dx * k * 14;
+          h3.velPitch = dy * k * 10;
+        }
+        return;
+      }
+      const v = toVirtual(e);
+      const hit = pickPylon(v.x, v.y);
+      if (hit !== h3.canvasHover) {
+        h3.canvasHover = hit;
+        cv.style.cursor = hit >= 0 ? 'pointer' : 'grab';
+        this.syncHangSlotHoverClasses();
+      }
+    });
+
+    const endDrag = (e) => {
+      if (!h3.dragging) return;
+      const wasMoved = h3.moved;
+      h3.dragging = false; h3.moved = false;
+      cv.classList.remove('dragging');
+      if (cv.releasePointerCapture && e && e.pointerId != null) {
+        try { cv.releasePointerCapture(e.pointerId); } catch (err) {}
+      }
+      if (!wasMoved && e) {
+        const v = toVirtual(e);
+        const hit = pickPylon(v.x, v.y);
+        if (hit >= 0) {
+          SFX.click();
+          this.hangarSlot = hit;
+          this.syncHangarUI();
+        }
+      }
+    };
+    cv.addEventListener('pointerup', endDrag);
+    cv.addEventListener('pointercancel', endDrag);
+    cv.addEventListener('pointerleave', () => {
+      if (!h3.dragging && h3.canvasHover !== -1) {
+        h3.canvasHover = -1;
+        cv.style.cursor = 'grab';
+        this.syncHangSlotHoverClasses();
+      }
+    });
+    cv.addEventListener('dblclick', () => {
+      if (!h3.revealed) return;
+      SFX.click();
+      h3.tZoom = 1.0;
+      setView('iso');
+    });
+  },
+
+  startHangar3D() {
+    const h3 = this.hangar3d;
+    if (!h3 || h3.raf) return;
+    h3.lastMs = performance.now();
+    const tick = (ms) => {
+      if (!this.hangarOpen) { h3.raf = 0; return; }
+      const dt = clamp((ms - h3.lastMs) / 1000, 0, 0.05);
+      h3.lastMs = ms;
+      this.drawHangar3D(dt);
+      h3.raf = requestAnimationFrame(tick);
+    };
+    h3.raf = requestAnimationFrame(tick);
+  },
+
+  stopHangar3D() {
+    const h3 = this.hangar3d;
+    if (h3 && h3.raf) {
+      cancelAnimationFrame(h3.raf);
+      h3.raf = 0;
+    }
+  },
+
+  syncHangSlotHoverClasses() {
+    const slotsEl = this.hangar && this.hangar.stageSlots;
+    const h3 = this.hangar3d;
+    if (!slotsEl || !h3) return;
+    const hov = h3.hoverSlot >= 0 ? h3.hoverSlot : h3.canvasHover;
+    for (const btn of slotsEl.querySelectorAll('.h-bp-slot')) {
+      btn.classList.toggle('hov3d', +btn.dataset.slot === hov);
+    }
   },
 
   openHangar() {
@@ -137,11 +335,13 @@ Object.assign(HUD, {
     this.syncHangarUI();
     if (this.hangar.modal) this.hangar.modal.classList.add('on');
     if (this.menu.root) this.menu.root.classList.add('hide');
+    this.startHangar3D();
   },
 
   closeHangar(silent) {
     if (!this.hangarOpen) return;
     this.hangarOpen = false;
+    this.stopHangar3D();
     if (this.hangar.modal) this.hangar.modal.classList.remove('on');
     if (silent) return;
     if (GAME.state === 'menu' && this.menu.root) {
@@ -150,9 +350,9 @@ Object.assign(HUD, {
   },
 
   setHangHover(idx) {
-    if (!this.hangar.bpSvg) return;
-    for (const el of this.hangar.bpSvg.querySelectorAll('[data-hp]')) {
-      el.classList.toggle('hov', +el.dataset.hp === idx);
+    if (this.hangar3d) {
+      this.hangar3d.hoverSlot = idx;
+      this.syncHangSlotHoverClasses();
     }
   },
 
@@ -165,24 +365,26 @@ Object.assign(HUD, {
   },
 
   renderHangarBlueprint(ac, loadout, acUnlocked, acRevealed) {
-    const svg = this.hangar.bpSvg;
     const slotsEl = this.hangar.stageSlots;
-    if (!svg || !slotsEl) return;
+    const h3 = this.hangar3d;
+    if (!slotsEl) return;
 
-    const W = 720, H = 356, CX = 360, CY = 148, SC = 56;
-    let out = `<g class="bp-grid">`;
-    for (let x = 40; x < W; x += 40) out += `<line x1="${x}" y1="0" x2="${x}" y2="${H}"/>`;
-    for (let y = 36; y < H; y += 36) out += `<line x1="0" y1="${y}" x2="${W}" y2="${y}"/>`;
-    out += `<circle cx="${CX}" cy="${CY}" r="74" class="bp-ring"/>`;
-    out += `<circle cx="${CX}" cy="${CY}" r="134" class="bp-ring"/>`;
-    out += `<line x1="${CX}" y1="12" x2="${CX}" y2="274" class="bp-axis"/>`;
-    out += `<line x1="205" y1="${CY}" x2="515" y2="${CY}" class="bp-axis"/>`;
-    out += `</g>`;
+    if (h3) {
+      h3.ac = ac;
+      h3.loadout = loadout ? loadout.slice() : [];
+      h3.unlocked = !!acUnlocked;
+      h3.revealed = !!acRevealed;
+      h3.hoverSlot = -1;
+      h3.canvasHover = -1;
+    }
+    if (this.hangar.bar3d)  this.hangar.bar3d.style.display  = acRevealed ? '' : 'none';
+    if (this.hangar.zoom3d) this.hangar.zoom3d.style.display = acRevealed ? '' : 'none';
+
+    const W = 720, H = 356;
 
     // Unrevealed (mystery) aircraft: hide silhouette, gun & hardpoints completely behind '?' + big padlock!
     if (!acRevealed) {
-      out += `<g class="bp-mystery-bg"><circle cx="${CX}" cy="${CY}" r="56" class="bp-ring"/></g>`;
-      svg.innerHTML = out;
+      if (h3) h3.slotPts = [];
       slotsEl.innerHTML = `
         <div class="h-stage-lock is-mystery">
           <svg viewBox="0 0 64 64" class="hsl-svg">
@@ -194,6 +396,7 @@ Object.assign(HUD, {
           <div class="hsl-sub">ОТКРОЙТЕ ПРЕДЫДУЩИЙ САМОЛЁТ В ВЕТКЕ ПРОКАЧКИ</div>
         </div>
       `;
+      if (h3) this.drawHangar3D(0);
       return;
     }
 
@@ -207,63 +410,19 @@ Object.assign(HUD, {
       bc: { ax: 360, ay: 286, side: 'bottom' }
     };
 
-    const g = GLYPHS[ac.glyph] || GLYPHS.arrow;
-    out += `<g class="bp-jet${acUnlocked ? '' : ' locked'}">`;
-    for (let i = 0; i < g.length; i += 6) {
-      const x0 = (CX + g[i] * SC).toFixed(1),     y0 = (CY - g[i + 2] * SC).toFixed(1);
-      const x1 = (CX + g[i + 3] * SC).toFixed(1), y1 = (CY - g[i + 5] * SC).toFixed(1);
-      out += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/>`;
-    }
-    const nY = CY + (ac.nozzleZ || 2.7) * SC * 0.56;
-    if (ac.engines === 1) {
-      out += `<circle cx="${CX}" cy="${nY.toFixed(1)}" r="4" class="bp-nozzle"/>`;
-    } else {
-      const nx = (ac.nozzleX || 0.48) * SC * 0.78;
-      out += `<circle cx="${(CX - nx).toFixed(1)}" cy="${nY.toFixed(1)}" r="3.4" class="bp-nozzle"/>`;
-      out += `<circle cx="${(CX + nx).toFixed(1)}" cy="${nY.toFixed(1)}" r="3.4" class="bp-nozzle"/>`;
-    }
-    out += `</g>`;
-
-    out += `<g class="bp-gun-tag"><text x="${CX}" y="17" text-anchor="middle">ЛКМ · ${ac.gun.name} · УРОН ${ac.gun.dmg}</text></g>`;
-
     const hps = ac.hardpoints || [];
     let slotsHtml = '';
 
     for (let i = 0; i < ac.slots; i++) {
       const hp = hps[i] || { m: [0, -0.3], pos: 'bc', name: `ПИЛОН ${i + 1}` };
       const anc = ANCHORS[hp.pos] || ANCHORS.bc;
-      const mx = CX + hp.m[0] * SC, my = CY - hp.m[1] * SC;
-      const ax = anc.ax, ay = anc.ay;
       const isAct = i === this.hangarSlot;
       const wid = loadout[i];
       const w = wid ? (WEAPON_BY_ID[wid] || null) : null;
       const isBomb = !!(w && w.cat === 'bomb');
 
-      let pts;
-      if (anc.side === 'left') {
-        const avail = Math.max(28, mx - ax - 24);
-        const dx = clamp(Math.abs(ay - my), 26, avail);
-        pts = [[mx, my], [mx - dx, ay], [ax, ay]];
-      } else if (anc.side === 'right') {
-        const avail = Math.max(28, ax - mx - 24);
-        const dx = clamp(Math.abs(ay - my), 26, avail);
-        pts = [[mx, my], [mx + dx, ay], [ax, ay]];
-      } else {
-        pts = [[mx, my], [mx + 26, my + 26], [mx + 26, ay - 22], [ax, ay]];
-      }
-
-      const ptStr = pts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
-      const gCls = `bp-lead${isAct ? ' active' : ''}${isBomb ? ' bomb' : ''}`;
-      out += `<g class="${gCls}" data-hp="${i}">`;
-      out += `<polyline points="${ptStr}" class="bp-line-glow"/>`;
-      out += `<polyline points="${ptStr}" class="bp-line"/>`;
-      out += `<circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="${isAct ? 6.5 : 4.8}" class="bp-mount-ring"/>`;
-      out += `<circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="2.3" class="bp-mount-dot"/>`;
-      out += `<circle cx="${ax.toFixed(1)}" cy="${ay.toFixed(1)}" r="2.6" class="bp-term-dot"/>`;
-      out += `</g>`;
-
-      const leftPct = (ax / W * 100).toFixed(3);
-      const topPct  = (ay / H * 100).toFixed(3);
+      const leftPct = (anc.ax / W * 100).toFixed(3);
+      const topPct  = (anc.ay / H * 100).toFixed(3);
       const sideCls = anc.side === 'left' ? 'side-l' : anc.side === 'right' ? 'side-r' : 'side-b';
       const triggerLbl = !w ? '---' : isBomb ? 'ПРОБЕЛ' : 'ПКМ';
       slotsHtml += `
@@ -299,7 +458,6 @@ Object.assign(HUD, {
       `;
     }
 
-    svg.innerHTML = out;
     slotsEl.innerHTML = slotsHtml;
 
     for (const btn of slotsEl.querySelectorAll('.h-bp-slot')) {
@@ -308,6 +466,383 @@ Object.assign(HUD, {
       btn.onmouseenter = () => this.setHangHover(idx);
       btn.onmouseleave = () => this.setHangHover(-1);
     }
+    if (h3) this.drawHangar3D(0);
+  },
+
+  /* ---- Interactive 3D Hangar Viewport Renderer (Rotating Wireframe Model + 3D Pylons/Stores + Live Leader Lines) ---- */
+  drawHangar3D(dt) {
+    const h3 = this.hangar3d;
+    const cv = this.hangar && this.hangar.canvas3d;
+    if (!h3 || !h3.ctx || !cv) return;
+
+    const W = 720, H = 356, CX = 360, CY = 154;
+    const rect = cv.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rw = Math.max(360, Math.round((rect.width || W) * dpr));
+    const rh = Math.max(178, Math.round((rect.height || H) * dpr));
+    if (cv.width !== rw || cv.height !== rh) {
+      cv.width = rw; cv.height = rh;
+    }
+
+    // Update smooth turntable inertia & auto-rotation
+    if (dt > 0) {
+      if (!h3.dragging) {
+        if (h3.autoSpin && h3.revealed) {
+          h3.tYaw += dt * 0.32;
+        } else if (Math.abs(h3.velYaw) > 0.002 || Math.abs(h3.velPitch) > 0.002) {
+          h3.tYaw += h3.velYaw * dt;
+          h3.tPitch = clamp(h3.tPitch + h3.velPitch * dt, -1.25, 1.52);
+          const damp = Math.exp(-dt * 5.8);
+          h3.velYaw *= damp;
+          h3.velPitch *= damp;
+        }
+      }
+      const k = Math.min(1, dt * 13);
+      h3.yaw   += (h3.tYaw   - h3.yaw)   * k;
+      h3.pitch += (h3.tPitch - h3.pitch) * k;
+      h3.zoom  += (h3.tZoom  - h3.zoom)  * k;
+    }
+
+    const ctx = h3.ctx;
+    ctx.save();
+    ctx.setTransform(rw / W, 0, 0, rh / H, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    const hr = Math.round(PAL.hud.r * 255), hg = Math.round(PAL.hud.g * 255), hb = Math.round(PAL.hud.b * 255);
+    const hudHex = CFG.colors.hud;
+    const amberHex = CFG.colors.flare;
+    const allyHex = CFG.colors.ally;
+    const rgbaHud = a => `rgba(${hr},${hg},${hb},${a.toFixed(3)})`;
+
+    // Subtle CAD blueprint backdrop grid
+    ctx.strokeStyle = rgbaHud(0.065);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = 40; x < W; x += 40) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+    for (let y = 36; y < H; y += 36) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+    ctx.stroke();
+
+    const ac = h3.ac || GAME.aircraft;
+    const modelScale = ac && ac.id === 'b2' ? 0.86 : ac && ac.id === 'a10' ? 0.94 : 1.04;
+    const cyA = Math.cos(h3.yaw), syA = Math.sin(h3.yaw);
+    const cpA = Math.cos(h3.pitch), spA = Math.sin(h3.pitch);
+    const camD = 9.5, fov = 495 * h3.zoom;
+
+    const proj = (x, y, z) => {
+      const sx = x * modelScale, sy = y * modelScale, sz = z * modelScale;
+      const rx = sx * cyA + sz * syA;
+      const rz = -sx * syA + sz * cyA;
+      const camX = rx;
+      const camY = sy * cpA + rz * spA;
+      const depth = sy * spA - rz * cpA;
+      const k = fov / Math.max(2.2, camD - depth);
+      return { x: CX + camX * k, y: CY - camY * k, d: depth, k };
+    };
+
+    const drawSeg = (x0, y0, z0, x1, y1, z1) => {
+      const a = proj(x0, y0, z0), b = proj(x1, y1, z1);
+      ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+    };
+
+    // 1. Holographic 3D Turntable Platform beneath the aircraft
+    const pedY = -0.82;
+    const pedRings = [1.18, 1.98, 2.52];
+    ctx.save();
+    for (let rIdx = 0; rIdx < pedRings.length; rIdx++) {
+      const rad = pedRings[rIdx], segs = 40;
+      ctx.strokeStyle = rgbaHud(rIdx === 1 ? 0.22 : 0.13);
+      ctx.lineWidth = rIdx === 1 ? 1.15 : 0.9;
+      ctx.setLineDash(rIdx === 2 ? [4, 5] : []);
+      ctx.beginPath();
+      for (let k = 0; k <= segs; k++) {
+        const a = (k / segs) * TAU;
+        const p = proj(Math.cos(a) * rad, pedY, Math.sin(a) * rad);
+        if (k === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    // Turntable crosshairs & 30-degree compass ticks
+    ctx.strokeStyle = rgbaHud(0.16);
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    drawSeg(-2.52, pedY, 0, 2.52, pedY, 0);
+    drawSeg(0, pedY, -2.52, 0, pedY, 2.52);
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * TAU, ca = Math.cos(a), sa = Math.sin(a);
+      drawSeg(ca * 2.34, pedY, sa * 2.34, ca * 2.52, pedY, sa * 2.52);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    // Unrevealed mystery aircraft: draw rotating holographic cage & stop
+    if (!h3.revealed || !ac) {
+      ctx.strokeStyle = rgbaHud(0.32);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      const rM = 1.05;
+      drawSeg(-rM, 0, 0, 0, rM, 0); drawSeg(rM, 0, 0, 0, rM, 0);
+      drawSeg(0, 0, -rM, 0, rM, 0); drawSeg(0, 0, rM, 0, rM, 0);
+      drawSeg(-rM, 0, 0, 0, -rM, 0); drawSeg(rM, 0, 0, 0, -rM, 0);
+      drawSeg(0, 0, -rM, 0, -rM, 0); drawSeg(0, 0, rM, 0, -rM, 0);
+      drawSeg(-rM, 0, 0, 0, 0, rM); drawSeg(0, 0, rM, rM, 0, 0);
+      drawSeg(rM, 0, 0, 0, 0, -rM); drawSeg(0, 0, -rM, -rM, 0, 0);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.0075);
+    const dimMul = h3.unlocked ? 1.0 : 0.42;
+
+    // 2. 3D Aircraft Wireframe (depth-shaded in 2 clean passes: far edges dimmer, near edges razor-sharp)
+    const gJet = GLYPHS[ac.glyph] || GLYPHS.arrow;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = rgbaHud(0.38 * dimMul);
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    for (let i = 0; i < gJet.length; i += 6) {
+      const a = proj(gJet[i], gJet[i + 1], gJet[i + 2]);
+      const b = proj(gJet[i + 3], gJet[i + 4], gJet[i + 5]);
+      if ((a.d + b.d) * 0.5 < 0) { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = rgbaHud(0.92 * dimMul);
+    ctx.lineWidth = 1.5;
+    ctx.shadowColor = rgbaHud(0.55 * dimMul);
+    ctx.shadowBlur = 5;
+    ctx.beginPath();
+    for (let i = 0; i < gJet.length; i += 6) {
+      const a = proj(gJet[i], gJet[i + 1], gJet[i + 2]);
+      const b = proj(gJet[i + 3], gJet[i + 4], gJet[i + 5]);
+      if ((a.d + b.d) * 0.5 >= 0) { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
+    }
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // 3D Engine Exhaust Nozzle Rings
+    const nZ = -(ac.nozzleZ || 2.7) / 2.2;
+    const nY = (ac.nozzleY || 0) / 2.2;
+    const nX = (ac.nozzleX || 0.48) / 2.2;
+    const nSides = ac.engines === 1 ? [0] : [-1, 1];
+    const nRad = ac.engines === 1 ? 0.16 : 0.125;
+    ctx.strokeStyle = amberHex;
+    ctx.globalAlpha = 0.78 * dimMul;
+    ctx.lineWidth = 1.3;
+    for (const s of nSides) {
+      const cxN = s * nX;
+      ctx.beginPath();
+      for (let k = 0; k <= 12; k++) {
+        const a = (k / 12) * TAU;
+        const p = proj(cxN + Math.cos(a) * nRad, nY + Math.sin(a) * nRad, nZ);
+        if (k === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 3. 3D Pylons, Recessed Stealth Bays & Actual 3D Weapon Store Models (STORE_GLYPHS)
+    const ANCHORS = {
+      tl: { ax: 184, ay: 68,  side: 'left' },
+      ml: { ax: 184, ay: 152, side: 'left' },
+      bl: { ax: 184, ay: 234, side: 'left' },
+      tr: { ax: 536, ay: 68,  side: 'right' },
+      mr: { ax: 536, ay: 152, side: 'right' },
+      br: { ax: 536, ay: 234, side: 'right' },
+      bc: { ax: 360, ay: 286, side: 'bottom' }
+    };
+
+    const hps = ac.hardpoints || [];
+    const hovIdx = h3.hoverSlot >= 0 ? h3.hoverSlot : h3.canvasHover;
+    const actIdx = this.hangarSlot;
+    const hasStoreGlyphs = typeof STORE_GLYPHS !== 'undefined';
+    const hasStoreColor = typeof storeColor === 'function';
+    const colorToCss = (c, al) => `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${al.toFixed(3)})`;
+
+    const drawStore3D = (glyphArr, ox, oy, oz, scL) => {
+      if (!glyphArr) return;
+      for (let j = 0; j < glyphArr.length; j += 6) {
+        drawSeg(
+          ox + glyphArr[j] * scL,     oy + glyphArr[j + 1] * scL, oz + glyphArr[j + 2] * scL,
+          ox + glyphArr[j + 3] * scL, oy + glyphArr[j + 4] * scL, oz + glyphArr[j + 5] * scL
+        );
+      }
+    };
+
+    h3.slotPts = [];
+    // Draw inactive pylons first, then hovered, then active on top so highlights never get buried
+    const order = [];
+    for (let i = 0; i < ac.slots; i++) order.push(i);
+    order.sort((a, b) => {
+      const ra = a === actIdx ? 2 : a === hovIdx ? 1 : 0;
+      const rb = b === actIdx ? 2 : b === hovIdx ? 1 : 0;
+      return ra - rb;
+    });
+
+    for (const i of order) {
+      const hp = hps[i] || { m: [0, -0.3], pos: 'bc', name: `ПИЛОН ${i + 1}` };
+      const anc = ANCHORS[hp.pos] || ANCHORS.bc;
+      const wid = h3.loadout[i];
+      const w = wid ? (WEAPON_BY_ID[wid] || null) : null;
+      const isBomb = !!(w && w.cat === 'bomb');
+      const isAct = i === actIdx;
+      const isHov = i === hovIdx;
+      const isHi = isAct || isHov;
+
+      const isBay = !!(hp.name && hp.name.includes('ОТСЕК'));
+      const isCenter = !isBay && Math.abs(hp.m[0]) < 0.08;
+      const mx = hp.m[0], mz = hp.m[1];
+      const topY = isBay ? -0.10 : isCenter ? -0.15 : -0.02;
+      const railY = isBay ? -0.20 : isCenter ? -0.32 : -0.22;
+      const storeY = isBay ? -0.26 : isCenter ? -0.40 : -0.30;
+      const stScale = isBay ? 0.78 : 0.98;
+
+      const pMount = proj(mx, storeY, mz);
+      h3.slotPts[i] = pMount;
+
+      const hiCol = isBomb ? amberHex : (isAct ? '#ffffff' : hudHex);
+
+      // 3a. Pylon strut or recessed stealth bay doors
+      ctx.save();
+      ctx.strokeStyle = isHi ? hiCol : rgbaHud(0.55 * dimMul);
+      ctx.lineWidth = isHi ? 1.85 : 1.05;
+      if (isHi) { ctx.shadowColor = isBomb ? amberHex : hudHex; ctx.shadowBlur = 7; }
+      ctx.beginPath();
+      if (isBay) {
+        const bw = 0.24, bl = 0.42;
+        const doorOpen = isHi ? 1.0 : 0.55;
+        const doorDrop = 0.06 + doorOpen * 0.16;
+        const doorOut  = 0.04 + doorOpen * 0.08;
+        drawSeg(mx - bw, topY, mz + bl, mx + bw, topY, mz + bl);
+        drawSeg(mx - bw, topY, mz - bl, mx + bw, topY, mz - bl);
+        for (const s of [-1, 1]) {
+          const hx = mx + s * bw, ex = mx + s * (bw + doorOut), ey = topY - doorDrop;
+          drawSeg(hx, topY, mz + bl, hx, topY, mz - bl);
+          drawSeg(ex, ey, mz + bl, ex, ey, mz - bl);
+          drawSeg(hx, topY, mz + bl, ex, ey, mz + bl);
+          drawSeg(hx, topY, mz - bl, ex, ey, mz - bl);
+        }
+      } else {
+        const pl = 0.28;
+        drawSeg(mx, topY, mz + pl * 0.9, mx, railY, mz + pl * 0.65);
+        drawSeg(mx, topY, mz - pl * 0.9, mx, railY, mz - pl * 0.85);
+        drawSeg(mx, railY, mz + pl, mx, railY, mz - pl);
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // 3b. Fixed hardware rack + actual 3D store glyph (or empty pylon outline)
+      if (wid && hasStoreGlyphs && STORE_GLYPHS[wid]) {
+        const fixedG = wid === 'rktl' ? STORE_GLYPHS.rktl_pod : wid === 'mk82' ? STORE_GLYPHS.mk82_rack : wid === 'aam4' ? STORE_GLYPHS.aam4_rack : null;
+        if (fixedG) {
+          ctx.strokeStyle = isHi ? hiCol : rgbaHud(0.68 * dimMul);
+          ctx.lineWidth = isHi ? 1.45 : 1.0;
+          ctx.beginPath();
+          drawStore3D(fixedG, mx, storeY, mz, stScale);
+          ctx.stroke();
+        }
+        let stCss = isBomb ? amberHex : allyHex;
+        if (hasStoreColor) {
+          storeColor(wid, h3.colTmp);
+          if (isAct) h3.colTmp.lerp(PAL.white, 0.35 + pulse * 0.20);
+          else if (isHov) h3.colTmp.lerp(PAL.white, 0.25);
+          stCss = colorToCss(h3.colTmp, (isHi ? 1.0 : 0.84) * dimMul);
+        }
+        ctx.strokeStyle = stCss;
+        ctx.lineWidth = isAct ? 2.2 : isHov ? 1.85 : 1.3;
+        if (isHi) {
+          ctx.shadowColor = isBomb ? amberHex : (wid === 'tls' ? allyHex : hudHex);
+          ctx.shadowBlur = isAct ? (9 + pulse * 5) : 6;
+        }
+        ctx.beginPath();
+        drawStore3D(STORE_GLYPHS[wid], mx, storeY, mz, stScale);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      } else if (isHi) {
+        // Dashed empty mount outline so player sees the selected empty hardpoint clearly
+        ctx.strokeStyle = rgbaHud(0.75 * dimMul);
+        ctx.lineWidth = 1.25;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        drawSeg(mx, storeY, mz + 0.36, mx, storeY, mz - 0.36);
+        drawSeg(mx - 0.12, storeY, mz, mx + 0.12, storeY, mz);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // 3c. Pulsing holographic reticle ring around highlighted pylon & store
+      if (isHi) {
+        const ringR = (isAct ? 14.5 : 11.5) + (isAct ? pulse * 3.0 : 0);
+        ctx.strokeStyle = isBomb ? amberHex : '#ffffff';
+        ctx.lineWidth = isAct ? 1.7 : 1.3;
+        ctx.beginPath();
+        ctx.arc(pMount.x, pMount.y, ringR, 0, TAU);
+        ctx.stroke();
+        // 4 short tactical corner ticks around active pylon ring
+        if (isAct) {
+          ctx.beginPath();
+          for (let k = 0; k < 4; k++) {
+            const a = k * Math.PI * 0.5 + Math.PI * 0.25;
+            const ca = Math.cos(a), sa = Math.sin(a);
+            ctx.moveTo(pMount.x + ca * (ringR - 3), pMount.y + sa * (ringR - 3));
+            ctx.lineTo(pMount.x + ca * (ringR + 5), pMount.y + sa * (ringR + 5));
+          }
+          ctx.stroke();
+        }
+      }
+
+      // 3d. Dynamic broken leader line from projected 3D pylon -> anchored slot box
+      const ax = anc.ax, ay = anc.ay;
+      const pmx = pMount.x, pmy = pMount.y;
+      let pts;
+      if (anc.side === 'left') {
+        const elbowX = Math.min(pmx - 16, Math.max(ax + 16, lerp(ax, pmx, 0.42)));
+        pts = [[pmx, pmy], [elbowX, ay], [ax, ay]];
+      } else if (anc.side === 'right') {
+        const elbowX = Math.max(pmx + 16, Math.min(ax - 16, lerp(ax, pmx, 0.42)));
+        pts = [[pmx, pmy], [elbowX, ay], [ax, ay]];
+      } else {
+        const midY = Math.max(pmy + 18, ay - 22);
+        pts = [[pmx, pmy], [pmx, midY], [ax, midY], [ax, ay]];
+      }
+
+      const drawPoly = () => {
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]);
+        ctx.stroke();
+      };
+
+      if (isHi) {
+        ctx.strokeStyle = isBomb ? 'rgba(255,230,160,0.28)' : rgbaHud(0.24);
+        ctx.lineWidth = 5;
+        drawPoly();
+      }
+      ctx.strokeStyle = isHi ? (isBomb ? amberHex : hudHex) : rgbaHud(0.42 * dimMul);
+      ctx.lineWidth = isHi ? 2.0 : 1.2;
+      drawPoly();
+
+      // Mount point dot + slot terminal dot
+      ctx.fillStyle = isAct ? (isBomb ? amberHex : '#ffffff') : rgbaHud(0.85 * dimMul);
+      ctx.beginPath(); ctx.arc(pmx, pmy, isAct ? 3.2 : 2.3, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.arc(ax, ay, 2.6, 0, TAU); ctx.fill();
+      ctx.restore();
+    }
+
+    // 4. Top Cannon Caption (cleanly hidden if top lockBar is active)
+    if (h3.unlocked) {
+      const gunLbl = `ЛКМ · ${ac.gun.name} · УРОН ${ac.gun.dmg}`;
+      const shownGun = (typeof I18N !== 'undefined' && I18N.lang !== 'ru') ? I18N.tr(gunLbl) : gunLbl;
+      ctx.fillStyle = rgbaHud(0.78);
+      ctx.font = '700 10px "Bahnschrift", Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(shownGun, CX, 9);
+    }
+
+    ctx.restore();
   },
 
   syncHangarUI() {

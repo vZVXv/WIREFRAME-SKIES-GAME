@@ -548,8 +548,36 @@ body.mode-wallpaper .hud-autopilot { display: block; opacity: 1; visibility: vis
   box-shadow: inset 0 0 28px rgba(0, 0, 0, .65);
   overflow: hidden;
 }
-.h-bp-svg {
-  position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none;
+.h-3d-canvas {
+  position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+  cursor: grab; touch-action: none;
+}
+.h-3d-canvas.dragging { cursor: grabbing !important; }
+.h-3d-bar, .h-3d-zoom {
+  position: absolute; bottom: 8px; z-index: 4;
+  display: flex; align-items: center; gap: 4px;
+}
+.h-3d-bar  { left: 10px; }
+.h-3d-zoom { right: 10px; }
+.h3d-btn {
+  font: inherit; font-size: calc(10px * var(--fs)); font-weight: bold; letter-spacing: .09em;
+  padding: 3px 7px; cursor: pointer;
+  color: #cfe8da; background: rgba(3, 14, 14, .82);
+  border: 1px solid rgba(var(--hud-rgb), .38);
+  transition: background .12s, border-color .12s, color .12s, box-shadow .12s;
+}
+.h3d-btn:hover { background: rgba(var(--hud-rgb), .18); border-color: var(--hud); color: #fff; }
+.h3d-btn.active {
+  background: rgba(var(--hud-rgb), .26); border-color: var(--hud); color: #fff;
+  box-shadow: 0 0 10px rgba(var(--hud-rgb), .35);
+}
+.h3d-spin { min-width: 24px; padding: 3px 6px; }
+.h3d-hint {
+  font-size: calc(9.5px * var(--fs)); letter-spacing: .10em;
+  color: rgba(207, 232, 218, .66); margin-right: 4px; pointer-events: none;
+}
+.h-bp-slot.hov3d {
+  background: rgba(var(--hud-rgb), .18); border-color: var(--hud); color: #fff;
 }
 .bp-grid line { stroke: rgba(var(--hud-rgb), .07); stroke-width: 1; }
 .bp-grid .bp-ring { fill: none; stroke: rgba(var(--hud-rgb), .14); stroke-width: 1; stroke-dasharray: 4 5; }
@@ -2359,6 +2387,7 @@ body.a11y-hc #mainMenu {
 body.a11y-hc .menu-btn,
 body.a11y-hc .menu-prof,
 body.a11y-hc .ms-btn,
+body.a11y-hc .h3d-btn,
 body.a11y-hc .hud-badge,
 body.a11y-hc .hud-feed div,
 body.a11y-hc .wp-pill,

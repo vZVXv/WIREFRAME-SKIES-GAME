@@ -4,7 +4,7 @@ const _gmP = new V3(), _gmD = new V3(), _gmR = new V3(), _gmT = new V3(), _gmUp 
 
 /* ---- ATMOS: white/gray clouds, overcast decks, rain, lightning storms & airflow speed lines ---- */
 const CLOUD_BOX = 2600, CLOUD_HALF = CLOUD_BOX * 0.5, CLOUD_BASE_N = 26, CLOUD_EXTRA_N = 32, CLOUD_N = CLOUD_BASE_N + CLOUD_EXTRA_N;
-const WIND_N = 40, RAIN_N = 115, BOLT_N = 4, RAIN_CEIL = 225;
+const WIND_N = 40, RAIN_N = 115, BOLT_N = 4, HEAT_ARC_N = 8, RAIN_CEIL = 225;
 const WAKE_N = 150, SHIP_WAKE_N = 480, SPRAY_N = 90, WAKE_ALT = 13, BOOM_N = 6;
 const SHIP_SMOKE_N = 150, SHIP_FOAM_N = 68, CLOUD_FLAKE_N = 36;
 const SKY_R = 5220, SKY_BODY_R = 5140, SKY_BODY_EL = 13.5 * DEG;
@@ -12,7 +12,7 @@ const _atBg = new THREE.Color(), _atCol = new THREE.Color(), _atDark = new THREE
 const _atSmoke = new THREE.Color(), _atSkyGrid = new THREE.Color(), _atSkyTint = new THREE.Color(), _atSkyBody = new THREE.Color();
 
 const ATMOS = {
-  clouds: [], wind: [], rain: [], bolts: [],
+  clouds: [], wind: [], rain: [], bolts: [], heatArcs: [],
   wakes: [], wakeIdx: 0, shipWakes: [], shipWakeIdx: 0, sprays: [], sprayIdx: 0,
   booms: [], boomIdx: 0,
   shipSmokes: [], shipSmokeIdx: 0, shipFoams: [], shipFoamIdx: 0,
@@ -26,7 +26,7 @@ const ATMOS = {
   skyAz: 0, celestialMode: 'auto',
   cloudFlakes: [], cloudVeil: 0, cloudPassT: 0, cloudPassDur: 1.15, cloudCd: 0, cloudBand: 0, inCloud: false,
   wx: 0.25, wxTarget: 0.25, wxState: 'ЯСНО', wxOverride: null,
-  flash: 0, boltCd: 3.0,
+  flash: 0, boltCd: 3.0, heatCd: 1.4, pendingBolt: null,
 
   build() {
     this.clouds = [];
@@ -48,7 +48,8 @@ const ATMOS = {
         rad, rot, pts, thick: extra ? rand(6, 13) : rand(4, 8.5),
         drift: rand(1.6, 4.4),
         extra,
-        shade: rand(0.76, 1.0)
+        shade: rand(0.76, 1.0),
+        heat: 0, heatT: 0, heatDur: 0.45, heatSeed: 0
       });
     }
     this.wind = [];
@@ -57,6 +58,8 @@ const ATMOS = {
     for (let i = 0; i < RAIN_N; i++) this.rain.push({ p: new V3(), len: rand(2.2, 4.5), on: false });
     this.bolts = [];
     for (let i = 0; i < BOLT_N; i++) this.bolts.push({ on: false, t: 0, life: 0.35, segs: [], hit: new V3() });
+    this.heatArcs = [];
+    for (let i = 0; i < HEAT_ARC_N; i++) this.heatArcs.push({ on: false, cloud: null, t: 0, life: 0.35, segs: [], seed: 0 });
     this.wakes = []; this.wakeIdx = 0;
     for (let i = 0; i < WAKE_N; i++) {
       this.wakes.push({ on: false, x: 0, z: 0, rx: 1, rz: 0, fx: 0, fz: 1, w0: 1.5, spread: 8, age: 0, life: 2.2, amp: 1, src: null, gen: 0, seq: 0, prev: null });
@@ -484,6 +487,9 @@ const ATMOS = {
     for (const f of this.shipFoams) f.on = false;
     for (const f of this.cloudFlakes) f.on = false;
     this.cloudVeil = 0; this.cloudPassT = 0; this.cloudCd = 0; this.cloudBand = 0; this.inCloud = false;
+    this.pendingBolt = null;
+    for (const a of this.heatArcs) { a.on = false; a.cloud = null; }
+    for (const c of this.clouds) { c.heat = 0; c.heatT = 0; }
   },
 
   spawnSonicBoom(pos, dir, up) {
@@ -653,13 +659,136 @@ const ATMOS = {
     return clamp((n - 0.22) / 0.56, 0, 1);
   },
 
-  spawnLightning(ref) {
+  pickStormCloud(ref, minDist, maxDist) {
+    const min2 = minDist * minDist, max2 = maxDist * maxDist;
+    let pref = null, fallback = null;
+    let prefN = 0, fallN = 0;
+    for (let i = 0; i < this.clouds.length; i++) {
+      const c = this.clouds[i];
+      const dx = c.x - ref.x, dz = c.z - ref.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < min2 || d2 > max2) continue;
+      if (c.extra && c.heat < 0.15) {
+        prefN++;
+        if (Math.random() < 1 / prefN) pref = c;
+      } else {
+        fallN++;
+        if (Math.random() < 1 / fallN) fallback = c;
+      }
+    }
+    return pref || fallback;
+  },
+
+  spawnHeatArc(c, isPrecursor) {
+    if (!c || !c.pts || c.pts.length < 3) return;
+    let arc = this.heatArcs.find(x => !x.on);
+    if (!arc && isPrecursor) arc = this.heatArcs[Math.floor(Math.random() * this.heatArcs.length)];
+    if (!arc) return;
+
+    const pts = c.pts, n = pts.length;
+    const i0 = Math.floor(Math.random() * n);
+    const i1 = (i0 + Math.floor(n * 0.35 + Math.random() * (n * 0.35))) % n;
+    const cs = Math.cos(c.rot), sn = Math.sin(c.rot);
+    const s0 = rand(0.28, 0.78), s1 = rand(0.32, 0.84);
+    const p0 = pts[i0], p1 = pts[i1];
+    const ax = (p0[0] * cs - p0[1] * sn) * s0, az = (p0[0] * sn + p0[1] * cs) * s0;
+    const bx = (p1[0] * cs - p1[1] * sn) * s1, bz = (p1[0] * sn + p1[1] * cs) * s1;
+    const ay = rand(-c.thick * 0.35, c.thick * 0.65);
+    const by = rand(-c.thick * 0.45, c.thick * 0.65);
+
+    const segs = [];
+    const steps = 6;
+    let cx = ax, cy = ay, cz = az;
+    const jitter = Math.min(20, (c.rad || 80) * 0.18);
+    for (let i = 1; i <= steps; i++) {
+      const u = i / steps;
+      const env = Math.sin(u * Math.PI);
+      const nx = lerp(ax, bx, u) + (i < steps ? rand(-jitter, jitter) * env : 0);
+      const ny = lerp(ay, by, u) + (i < steps ? rand(-c.thick * 0.45, c.thick * 0.45) * env : 0);
+      const nz = lerp(az, bz, u) + (i < steps ? rand(-jitter, jitter) * env : 0);
+      segs.push([cx, cy, cz, nx, ny, nz, isPrecursor ? 0.92 : 0.72]);
+      // Short internal fork branching sideways inside the cloud
+      if (i > 1 && i < steps - 1 && Math.random() < (isPrecursor ? 0.72 : 0.48)) {
+        let fx = nx, fy = ny, fz = nz;
+        const fdx = rand(-16, 16), fdz = rand(-16, 16);
+        for (let j = 0; j < 2; j++) {
+          const fnx = fx + fdx + rand(-6, 6);
+          const fny = fy + rand(-c.thick * 0.35, c.thick * 0.35);
+          const fnz = fz + fdz + rand(-6, 6);
+          segs.push([fx, fy, fz, fnx, fny, fnz, 0.46]);
+          fx = fnx; fy = fny; fz = fnz;
+        }
+      }
+      cx = nx; cy = ny; cz = nz;
+    }
+
+    arc.on = true;
+    arc.cloud = c;
+    arc.t = 0;
+    arc.life = isPrecursor ? rand(0.32, 0.56) : rand(0.22, 0.42);
+    arc.segs = segs;
+    arc.seed = rand(0, 100);
+  },
+
+  triggerHeatLightning(c, isPrecursor, ref) {
+    if (!c) return;
+    c.heat = isPrecursor ? 1.0 : rand(0.65, 0.95);
+    c.heatT = 0;
+    c.heatDur = isPrecursor ? rand(0.52, 0.80) : rand(0.34, 0.62);
+    c.heatSeed = rand(0, 100);
+
+    const arcCount = isPrecursor ? (Math.random() < 0.45 ? 3 : 2) : 1;
+    for (let k = 0; k < arcCount; k++) this.spawnHeatArc(c, isPrecursor);
+
+    // Diffuse soft secondary sheet glow into up to 2 neighboring storm clouds
+    let neigh = 0;
+    for (let i = 0; i < this.clouds.length && neigh < 2; i++) {
+      const nc = this.clouds[i];
+      if (nc === c || !nc.extra) continue;
+      const dx = nc.x - c.x, dz = nc.z - c.z;
+      if (dx * dx + dz * dz < 260 * 260) {
+        if (nc.heat < c.heat * 0.45) {
+          nc.heat = c.heat * rand(0.36, 0.52);
+          nc.heatT = 0;
+          nc.heatDur = c.heatDur * 0.86;
+          nc.heatSeed = c.heatSeed + 1.7;
+        }
+        neigh++;
+      }
+    }
+
+    const dist = Math.hypot(c.x - ref.x, c.z - ref.z);
+    const proximity = clamp(1 - dist / 1150, 0.15, 0.95);
+    const rmFlash = (CFG.a11y && CFG.a11y.reduceMotion) ? 0.14 : 1.0;
+    // Soft ambient sheet illumination (much gentler than full ground strike!)
+    this.flash = Math.max(this.flash, (isPrecursor ? 0.18 : 0.10) * proximity * rmFlash);
+    if (GAME.state === 'play' && (isPrecursor || (proximity > 0.35 && Math.random() < 0.38))) {
+      SFX.heatRumble(proximity * (isPrecursor ? 0.92 : 0.60));
+    }
+  },
+
+  spawnLightning(ref, srcCloud) {
     const b = this.bolts.find(x => !x.on);
     if (!b) return;
-    const ang = rand(0, TAU), dist = rand(180, 780);
-    const sx = ref.x + Math.cos(ang) * dist;
-    const sz = ref.z + Math.sin(ang) * dist;
-    const topY = rand(215, 260);
+    let sx, sz, topY, dist;
+    if (srcCloud) {
+      const rSpan = (srcCloud.rad || 80) * 0.32;
+      sx = srcCloud.x + rand(-rSpan, rSpan);
+      sz = srcCloud.z + rand(-rSpan, rSpan);
+      topY = srcCloud.y - srcCloud.thick * 0.35;
+      dist = Math.hypot(sx - ref.x, sz - ref.z);
+      // Re-illuminate the parent storm cell brightly as the main ground bolt punches out
+      srcCloud.heat = 1.0;
+      srcCloud.heatT = 0;
+      srcCloud.heatDur = 0.48;
+      srcCloud.heatSeed = rand(0, 100);
+    } else {
+      const ang = rand(0, TAU);
+      dist = rand(180, 780);
+      sx = ref.x + Math.cos(ang) * dist;
+      sz = ref.z + Math.sin(ang) * dist;
+      topY = rand(215, 260);
+    }
     const gy = TERRAIN.height(sx, sz);
     const segs = [];
 
@@ -716,6 +845,10 @@ const ATMOS = {
       else if (c.x - ref.x < -CLOUD_HALF) c.x += CLOUD_BOX;
       if (c.z - ref.z > CLOUD_HALF) c.z -= CLOUD_BOX;
       else if (c.z - ref.z < -CLOUD_HALF) c.z += CLOUD_BOX;
+      if (c.heat > 0) {
+        c.heatT += dt;
+        if (c.heatT >= c.heatDur) { c.heat = 0; c.heatT = 0; }
+      }
     }
 
     // Rain streaks strictly below the storm cloud deck (never above clouds!)
@@ -740,16 +873,51 @@ const ATMOS = {
       for (const r of this.rain) r.on = false;
     }
 
-    // Lightning bolts & sky flash in STORM zones
+    // Intra-cloud Heat Lightning (periodic flashes in heavy rain/storm + precursor charge before main ground bolts!)
     this.flash = Math.max(0, this.flash - dt * 2.6);
-    if (this.wx >= 0.78) {
+    if (this.wx >= 0.72) {
+      const heatRate = 0.65 + clamp((this.wx - 0.72) / 0.28, 0, 1) * 1.95;
+      this.heatCd -= dt * heatRate;
+      if (this.heatCd <= 0) {
+        const hc = this.pickStormCloud(ref, 140, 1180);
+        if (hc) this.triggerHeatLightning(hc, false, ref);
+        this.heatCd = rand(0.75, 2.15);
+      }
+    } else {
+      this.heatCd = Math.min(this.heatCd, 1.4);
+    }
+
+    if (this.pendingBolt) {
+      this.pendingBolt.t -= dt;
+      if (this.pendingBolt.t <= 0) {
+        const pb = this.pendingBolt;
+        this.pendingBolt = null;
+        if (this.wx >= 0.74) {
+          const pc = pb.cloud;
+          const okCloud = pc && ((pc.x - ref.x) * (pc.x - ref.x) + (pc.z - ref.z) * (pc.z - ref.z) < 960 * 960);
+          this.spawnLightning(ref, okCloud ? pc : null);
+        }
+      }
+    } else if (this.wx >= 0.78) {
       this.boltCd -= dt * (0.7 + (this.wx - 0.78) * 5.0);
       if (this.boltCd <= 0) {
-        this.spawnLightning(ref);
-        this.boltCd = rand(2.2, 6.2);
+        const sc = this.pickStormCloud(ref, 180, 780);
+        if (sc) {
+          // Precursor internal cloud discharge lights up the storm cloud 0.45..0.85s BEFORE the main ground strike!
+          this.triggerHeatLightning(sc, true, ref);
+          this.pendingBolt = { cloud: sc, t: rand(0.45, 0.85) };
+        } else {
+          this.spawnLightning(ref, null);
+        }
+        this.boltCd = rand(2.2, 5.8);
       }
     } else {
       this.boltCd = Math.min(this.boltCd, 2.0);
+    }
+    for (const a of this.heatArcs) {
+      if (!a.on) continue;
+      a.t += dt;
+      if (a.t >= a.life || !a.cloud) { a.on = false; a.cloud = null; }
     }
     for (const b of this.bolts) {
       if (!b.on) continue;
@@ -948,7 +1116,8 @@ const ATMOS = {
     const overcastK = clamp((this.wx - 0.36) / 0.32, 0, 1);
     const stormK = clamp((this.wx - 0.65) / 0.30, 0, 1);
 
-    // 1. White / gray wireframe cloud layers (thicker & darker slate-gray in overcast/storms, lit by lightning)
+    // 1. White / gray wireframe cloud layers (thicker & darker slate-gray in overcast/storms, lit internally by Heat Lightning)
+    const rmOn = !!(CFG.a11y && CFG.a11y.reduceMotion);
     for (const c of this.clouds) {
       const layerVis = c.extra ? overcastK : 1;
       if (layerVis < 0.03) continue;
@@ -957,29 +1126,51 @@ const ATMOS = {
       if (d2 > 1450 * 1450 || d2 < 24 * 24) continue;
       const d = Math.sqrt(d2);
       const fade = (1 - smoothstep(720, 1450, d)) * smoothstep(24, 90, d);
-      const aOuter = (0.17 + overcastK * 0.14 + this.flash * 0.25) * fade * layerVis;
+
+      // Internal Heat Lightning glow pulse inside individual storm cells
+      let hGlow = 0;
+      if (c.heat > 0.01 && c.heatDur > 0.01) {
+        const hu = clamp(c.heatT / c.heatDur, 0, 1);
+        const env = hu < 0.14 ? (hu / 0.14) : Math.pow(1 - (hu - 0.14) / 0.86, 1.35);
+        const flick = rmOn ? 0.82 : (0.56 + 0.44 * Math.abs(Math.sin(c.heatT * 34 + c.heatSeed)));
+        hGlow = c.heat * env * flick * (rmOn ? 0.42 : 1.0);
+      }
+
+      const aOuter = (0.17 + overcastK * 0.14 + this.flash * 0.25 + hGlow * 0.56) * fade * layerVis;
       if (aOuter < 0.015) continue;
 
-      // White/light-gray in clear skies, brooding dark slate-gray in heavy storm cells, bright white during lightning
+      // White/light-gray in clear skies, brooding dark slate-gray in storm cells, electric blue-white when lit from within
       _atCol.copy(this.colCloud).lerp(_atDark, stormK * 0.58 + (c.extra ? 0.14 : 0)).multiplyScalar(c.shade);
       if (this.flash > 0.02) _atCol.lerp(PAL.white, this.flash * 0.7);
+      if (hGlow > 0.02) _atCol.lerp(this.colBolt, clamp(hGlow * 0.90, 0, 1)).lerp(PAL.white, clamp(hGlow * 0.45, 0, 1));
 
       const cs = Math.cos(c.rot), sn = Math.sin(c.rot);
       const pts = c.pts, n = pts.length;
+      const wMain = (c.extra ? 1.3 : 1.1) + hGlow * 0.75;
       for (let k = 0; k < n; k++) {
         const q0 = pts[k], q1 = pts[(k + 1) % n];
         const x0 = c.x + q0[0] * cs - q0[1] * sn, z0 = c.z + q0[0] * sn + q0[1] * cs;
         const x1 = c.x + q1[0] * cs - q1[1] * sn, z1 = c.z + q1[0] * sn + q1[1] * cs;
-        LINES.add(x0, c.y, z0, x1, c.y, z1, _atCol, aOuter, aOuter, c.extra ? 1.3 : 1.1);
+        LINES.add(x0, c.y, z0, x1, c.y, z1, _atCol, aOuter, aOuter, wMain);
         const ix0 = c.x + (q0[0] * cs - q0[1] * sn) * 0.58, iz0 = c.z + (q0[0] * sn + q0[1] * cs) * 0.58;
         const ix1 = c.x + (q1[0] * cs - q1[1] * sn) * 0.58, iz1 = c.z + (q1[0] * sn + q1[1] * cs) * 0.58;
-        LINES.add(ix0, c.y + c.thick, iz0, ix1, c.y + c.thick, iz1, _atCol, aOuter * 0.72, aOuter * 0.72, 0.95);
+        LINES.add(ix0, c.y + c.thick, iz0, ix1, c.y + c.thick, iz1, _atCol, aOuter * (0.72 + hGlow * 0.25), aOuter * (0.72 + hGlow * 0.25), 0.95 + hGlow * 0.45);
         // Extra bottom storm-base contour in heavy clouds/storm
         if (c.extra && overcastK > 0.4) {
           const bx0 = c.x + (q0[0] * cs - q0[1] * sn) * 0.78, bz0 = c.z + (q0[0] * sn + q0[1] * cs) * 0.78;
           const bx1 = c.x + (q1[0] * cs - q1[1] * sn) * 0.78, bz1 = c.z + (q1[0] * sn + q1[1] * cs) * 0.78;
-          LINES.add(bx0, c.y - c.thick * 0.7, bz0, bx1, c.y - c.thick * 0.7, bz1, _atCol, aOuter * 0.52, aOuter * 0.52, 0.9);
+          LINES.add(bx0, c.y - c.thick * 0.7, bz0, bx1, c.y - c.thick * 0.7, bz1, _atCol, aOuter * (0.52 + hGlow * 0.35), aOuter * (0.52 + hGlow * 0.35), 0.9 + hGlow * 0.5);
         }
+        // Internal radial sheet-lightning veins glowing from the cloud's belly out to the rim
+        if (hGlow > 0.06 && (k & 1) === 0) {
+          LINES.add(c.x, c.y + c.thick * 0.15, c.z, ix0, c.y + c.thick * 0.65, iz0, this.colBolt, hGlow * 0.72 * fade, hGlow * 0.12 * fade, 1.35);
+        }
+      }
+      // Internal luminous sheet-lightning core glow tucked inside the cloud cell
+      if (hGlow > 0.04) {
+        const coreSz = (18 + (c.rad || 80) * 0.24) * (0.75 + hGlow * 0.45);
+        GLOW.dot(_gmP.set(c.x, c.y + c.thick * 0.1, c.z), coreSz, this.colBolt, hGlow * 0.72 * fade * layerVis);
+        GLOW.dot(_gmP.set(c.x, c.y - c.thick * 0.25, c.z), coreSz * 0.55, PAL.white, hGlow * 0.55 * fade * layerVis);
       }
     }
 
@@ -995,6 +1186,26 @@ const ATMOS = {
         const L = Math.min(r.len * (0.85 + rainAmt * 0.5), RAIN_CEIL - r.p.y);
         if (L < 0.2) continue;
         LINES.add(r.p.x, r.p.y, r.p.z, r.p.x + sx * L, r.p.y + sy * L, r.p.z + sz * L, this.colRain, ra * cloudFade, 0.02, 0.85);
+      }
+    }
+
+    // 2b. Intra-cloud horizontal Heat Lightning arcs crackling inside storm cells
+    for (const a of this.heatArcs) {
+      if (!a.on || !a.cloud) continue;
+      const c = a.cloud;
+      const d2 = (c.x - camP.x) * (c.x - camP.x) + (c.y - camP.y) * (c.y - camP.y) + (c.z - camP.z) * (c.z - camP.z);
+      if (d2 > 1450 * 1450) continue;
+      const fade = 1 - smoothstep(820, 1450, Math.sqrt(d2));
+      const u = a.t / a.life;
+      const flick = rmOn
+        ? (1 - u) * 0.50
+        : (u < 0.52 ? (Math.floor(a.t * 40 + a.seed) % 2 === 0 ? 1.0 : 0.38) : (1 - (u - 0.52) / 0.48));
+      const al = flick * fade;
+      if (al <= 0.03) continue;
+      for (const s of a.segs) {
+        const isMain = s[6] > 0.65;
+        LINES.add(c.x + s[0], c.y + s[1], c.z + s[2], c.x + s[3], c.y + s[4], c.z + s[5], this.colBolt, al * s[6], al * s[6], isMain ? 2.1 : 1.15);
+        if (isMain) LINES.add(c.x + s[0], c.y + s[1], c.z + s[2], c.x + s[3], c.y + s[4], c.z + s[5], PAL.white, al * 0.85, al * 0.85, 0.95);
       }
     }
 
