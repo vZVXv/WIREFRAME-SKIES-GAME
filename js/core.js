@@ -36,7 +36,16 @@ const CFG = {
   labels: true,         // callsigns / target names
   squad: 'СТРАЙДЕР',     // the flight's callsign; planes are '<squad> 1..4'
   speed: 100,           // flight speed, %
-  graphics: 'high'      // 'low' (1-layer classic water) | 'high' (2-layer animated water)
+  graphics: 'high',     // 'low' (1-layer classic water) | 'high' (2-layer animated water)
+  a11y: {
+    uiScale: 100,       // %, 80..150 (multiplies responsive viewport scale)
+    fontScale: 100,     // %, 100..150 (scales menus, HUD fonts & 3D world labels)
+    radarScale: 100,    // %, 80..180 (scales top-left mini-radar size)
+    lineScale: 100,     // %, 100..200 (scales 3D wireframe & HUD line thickness)
+    highContrast: false,// high-contrast dark backing plates & bright text
+    reduceMotion: false,// disables flashes, screen shake, CRT glitches & RGB-shift
+    cbMode: 'none'      // 'none' | 'protan' | 'deutan' | 'tritan' | 'highc'
+  }
 };
 
 /* ===== Palette (THREE.Color, kept in sync with CFG.colors by applyColors) ===== */
@@ -134,7 +143,10 @@ function makeLabel() {
 }
 function sizeLabel(s) {
   const rec = s.userData.labelRec;
-  if (rec) s.scale.set(LABEL_SCALE * LABEL_K * rec.aspect, LABEL_SCALE * LABEL_K, 1);
+  if (!rec) return;
+  const fK = (CFG.a11y && CFG.a11y.fontScale) ? clamp(CFG.a11y.fontScale / 100, 1, 1.55) : 1;
+  const k = LABEL_SCALE * LABEL_K * fK;
+  s.scale.set(k * rec.aspect, k, 1);
 }
 function setLabelScale(aspect) { LABEL_K = clamp(aspect, LABEL_MIN_K, 1); for (const s of LABEL_SPRITES) sizeLabel(s); }
 function setLabel(s, text, color, struck) {

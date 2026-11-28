@@ -4,6 +4,35 @@
   const COLOR_KEY = 'wireframeSkies.colors.v2';
   const GFX_KEY   = 'wireframeSkies.graphics.v1';
   const PREFS_KEY = 'wireframeSkies.prefs.v1';
+  const A11Y_KEY  = 'wireframeSkies.a11y.v1';
+
+  const DEFAULT_A11Y = {
+    uiScale: 100, fontScale: 100, radarScale: 100, lineScale: 100,
+    highContrast: false, reduceMotion: false, cbMode: 'none'
+  };
+
+  const CB_PALETTES = {
+    protan: {
+      friend: '#38d6ff', enemy: '#ffd026', ally: '#c2f0ff',
+      grid: '#1d4f9e', landFill: '#242a34', land: '#e8f1fa', bg: '#01050d', cloud: '#dce6f2',
+      hud: '#5ce1ff', warn: '#ffe135', missile: '#ffffff', flare: '#fff080'
+    },
+    deutan: {
+      friend: '#42c8ff', enemy: '#ff9914', ally: '#d6c2ff',
+      grid: '#1c4b8f', landFill: '#242832', land: '#e8eef5', bg: '#01050d', cloud: '#dce4ef',
+      hud: '#52e0ff', warn: '#ffa61a', missile: '#ffffff', flare: '#ffe875'
+    },
+    tritan: {
+      friend: '#2effc3', enemy: '#ff3b5c', ally: '#ffb8cc',
+      grid: '#126b6e', landFill: '#26282c', land: '#f0f5f4', bg: '#020709', cloud: '#dde8e6',
+      hud: '#4dffcf', warn: '#ff3855', missile: '#ffffff', flare: '#ffc2cf'
+    },
+    highc: {
+      friend: '#55ff33', enemy: '#ffee00', ally: '#00f0ff',
+      grid: '#2458ad', landFill: '#14181e', land: '#ffffff', bg: '#000000', cloud: '#ffffff',
+      hud: '#ffffff', warn: '#ff3355', missile: '#ffffff', flare: '#ffee00'
+    }
+  };
 
   const PRESETS = [
     {
@@ -137,6 +166,12 @@
     clear() { try { localStorage.removeItem(PREFS_KEY); } catch (e) {} }
   };
 
+  const a11yStore = {
+    load() { try { return JSON.parse(localStorage.getItem(A11Y_KEY) || '{}') || {}; } catch (e) { return {}; } },
+    save(o) { try { localStorage.setItem(A11Y_KEY, JSON.stringify(o)); } catch (e) {} },
+    clear() { try { localStorage.removeItem(A11Y_KEY); } catch (e) {} }
+  };
+
   /* ---- Restore saved colors, graphics & extended gameplay/HUD preferences ---- */
   const savedColors = colorStore.load();
   for (const k in DEFAULT_COLORS) {
@@ -167,6 +202,16 @@
     if (typeof savedPrefs.camIdx === 'number' && savedPrefs.camIdx >= 0 && savedPrefs.camIdx < CAM_MODES.length) {
       GAME.camIdx = savedPrefs.camIdx;
     }
+  }
+  const savedA11y = a11yStore.load();
+  if (CFG.a11y) {
+    if (typeof savedA11y.uiScale === 'number' && Number.isFinite(savedA11y.uiScale))     CFG.a11y.uiScale = clamp(Math.round(savedA11y.uiScale), 80, 150);
+    if (typeof savedA11y.fontScale === 'number' && Number.isFinite(savedA11y.fontScale)) CFG.a11y.fontScale = clamp(Math.round(savedA11y.fontScale), 100, 150);
+    if (typeof savedA11y.radarScale === 'number' && Number.isFinite(savedA11y.radarScale)) CFG.a11y.radarScale = clamp(Math.round(savedA11y.radarScale), 80, 180);
+    if (typeof savedA11y.lineScale === 'number' && Number.isFinite(savedA11y.lineScale)) CFG.a11y.lineScale = clamp(Math.round(savedA11y.lineScale), 100, 200);
+    if (typeof savedA11y.highContrast === 'boolean') CFG.a11y.highContrast = savedA11y.highContrast;
+    if (typeof savedA11y.reduceMotion === 'boolean') CFG.a11y.reduceMotion = savedA11y.reduceMotion;
+    if (typeof savedA11y.cbMode === 'string' && (savedA11y.cbMode === 'none' || CB_PALETTES[savedA11y.cbMode])) CFG.a11y.cbMode = savedA11y.cbMode;
   }
   applySettings();
   if (typeof HUD !== 'undefined' && HUD.updateBadges) HUD.updateBadges();
@@ -253,6 +298,7 @@
       <div class="cfg-tabs" id="cfgTabs">
         <button class="cfg-tab active" data-stab="controls"><span>🎮</span><b>УПРАВЛЕНИЕ</b></button>
         <button class="cfg-tab" data-stab="graphics"><span>🖥</span><b>ГРАФИКА И ИЛС</b></button>
+        <button class="cfg-tab" data-stab="a11y"><span>♿</span><b>ДОСТУПНОСТЬ</b></button>
         <button class="cfg-tab" data-stab="audio"><span>🔊</span><b>ЗВУК</b></button>
         <button class="cfg-tab" data-stab="colors"><span>🎨</span><b>ЦВЕТА И ТЕМЫ</b></button>
         <button class="cfg-tab" data-stab="profile"><span>👤</span><b>ПРОФИЛЬ</b></button>
@@ -392,6 +438,89 @@
                 <button class="cfg-seg-btn" data-cidx="4">КИНО</button>
               </div>
             </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: ACCESSIBILITY (LOW VISION, FONT & UI SCALING, HIGH CONTRAST, COLORBLIND) -->
+        <div class="cfg-panel" data-spanel="a11y">
+          <div class="a11y-quick">
+            <div class="a11y-quick-txt">
+              <strong>БЫСТРАЯ НАСТРОЙКА ДЛЯ СЛАБОГО ЗРЕНИЯ</strong>
+              <small>Увеличивает интерфейс, шрифты, толщину каркасных линий и включает высокий контраст</small>
+            </div>
+            <div class="a11y-quick-btns">
+              <button class="hud-btn a11y-preset-btn" id="cfgA11yPreset">👁 КРУПНЫЙ И ЧЁТКИЙ</button>
+              <button class="hud-btn cfg-reset-inline" id="cfgA11yReset">↺ СБРОС</button>
+            </div>
+          </div>
+
+          <div class="ctrl-sec">МАСШТАБ ИНТЕРФЕЙСА, ШРИФТА И 3D-ЛИНИЙ</div>
+          <div class="cfg-box">
+            <div class="cfg-slider-row">
+              <div class="csr-head">
+                <span>Масштаб интерфейса (меню, окна, ИЛС и радар)</span>
+                <b class="csr-pill" id="cfgUiScaleVal">100%</b>
+              </div>
+              <input type="range" class="cfg-range" id="cfgUiScale" min="80" max="150" step="5" value="100">
+              <div class="csr-ticks"><span>80% · КОМПАКТНО</span><span>100%</span><span>150% · КРУПНО</span></div>
+            </div>
+
+            <div class="cfg-slider-row">
+              <div class="csr-head">
+                <span>Размер шрифта (текст, телеметрия ИЛС и 3D-подписи в небе)</span>
+                <b class="csr-pill" id="cfgFontScaleVal">100%</b>
+              </div>
+              <input type="range" class="cfg-range" id="cfgFontScale" min="100" max="150" step="5" value="100">
+              <div class="csr-ticks"><span>100% · СТАНДАРТ</span><span>125%</span><span>150% · МАКС.</span></div>
+            </div>
+
+            <div class="cfg-slider-row">
+              <div class="csr-head">
+                <span>Размер мини-радара</span>
+                <b class="csr-pill" id="cfgRadarScaleVal">100%</b>
+              </div>
+              <input type="range" class="cfg-range" id="cfgRadarScale" min="80" max="180" step="10" value="100">
+              <div class="csr-ticks"><span>80% · МЕЛКИЙ</span><span>100%</span><span>180% · КРУПНЫЙ</span></div>
+            </div>
+
+            <div class="cfg-slider-row">
+              <div class="csr-head">
+                <span>Толщина 3D-линий, прицела и маркеров целей</span>
+                <b class="csr-pill" id="cfgLineScaleVal">100%</b>
+              </div>
+              <input type="range" class="cfg-range" id="cfgLineScale" min="100" max="200" step="10" value="100">
+              <div class="csr-ticks"><span>100% · СТАНДАРТ</span><span>150%</span><span>200% · ЖИРНЫЕ</span></div>
+            </div>
+          </div>
+
+          <div class="ctrl-sec">ЧИТАЕМОСТЬ И КОМФОРТ ЗРЕНИЯ</div>
+          <div class="cfg-toggles-grid">
+            <label class="cfg-switch-row" for="cfgHighContrast">
+              <span class="csw-text">
+                <strong>Высокая контрастность</strong>
+                <small>Плотные тёмные подложки под меню и ИЛС, максимально яркий текст и чёткие рамки</small>
+              </span>
+              <span class="cfg-switch"><input type="checkbox" id="cfgHighContrast"><i></i></span>
+            </label>
+            <label class="cfg-switch-row" for="cfgReduceMotion">
+              <span class="csw-text">
+                <strong>Уменьшение вспышек и тряски</strong>
+                <small>Отключает тряску камеры, вспышки урона, помехи ИЛС, RGB-сдвиг и яркие молнии</small>
+              </span>
+              <span class="cfg-switch"><input type="checkbox" id="cfgReduceMotion"><i></i></span>
+            </label>
+          </div>
+
+          <div class="ctrl-sec">РЕЖИМ ЦВЕТОВОЙ АДАПТАЦИИ (ДАЛЬТОНИЗМ И КОНТРАСТ)</div>
+          <div class="cfg-box">
+            <div class="cfg-seg-row wrap" id="cfgCbSeg">
+              <button class="cfg-seg-btn" data-cb="none">СТАНДАРТ</button>
+              <button class="cfg-seg-btn" data-cb="protan">ПРОТАНОПИЯ</button>
+              <button class="cfg-seg-btn" data-cb="deutan">ДЕЙТЕРАНОПИЯ</button>
+              <button class="cfg-seg-btn" data-cb="tritan">ТРИТАНОПИЯ</button>
+              <button class="cfg-seg-btn" data-cb="highc">МАКС. КОНТРАСТ</button>
+            </div>
+            <div class="a11y-cb-note">Автоматически подбирает контрастную палитру для врагов, союзников, звена и ИЛС. Тонко изменить любой цвет можно во вкладке «Цвета и темы».</div>
           </div>
         </div>
 
@@ -615,8 +744,9 @@
       const nx = clamp(((e.clientX - r.left) / Math.max(1, r.width) - 0.5) * 2, -1, 1);
       const ny = clamp(((e.clientY - r.top) / Math.max(1, r.height) - 0.5) * 2, -1, 1);
       const gain = GAME.mouseSens / 100;
-      const sx = clamp(nx * gain, -1, 1) * (r.width * 0.42);
-      const sy = clamp((GAME.invertPitch ? -ny : ny) * gain, -1, 1) * (r.height * 0.40);
+      const pw = aimPad.clientWidth || r.width, ph = aimPad.clientHeight || r.height;
+      const sx = clamp(nx * gain, -1, 1) * (pw * 0.42);
+      const sy = clamp((GAME.invertPitch ? -ny : ny) * gain, -1, 1) * (ph * 0.40);
       aimDot.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
       if (padHint) padHint.textContent = `${GAME.mouseSens}%${GAME.invertPitch ? ' · ИНВ.' : ''}`;
     });
@@ -666,6 +796,91 @@
     };
   }
 
+  /* ---- Bind Accessibility Tab (UI Scale, Font Scale, Line Thickness, High Contrast, Reduce Motion, Colorblind) ---- */
+  const uiScaleIn = q('cfgUiScale'), uiScaleVal = q('cfgUiScaleVal');
+  const fontScaleIn = q('cfgFontScale'), fontScaleVal = q('cfgFontScaleVal');
+  const radarScaleIn = q('cfgRadarScale'), radarScaleVal = q('cfgRadarScaleVal');
+  const lineScaleIn = q('cfgLineScale'), lineScaleVal = q('cfgLineScaleVal');
+  const hcChk = q('cfgHighContrast'), rmChk = q('cfgReduceMotion');
+
+  function saveAndApplyA11y() {
+    a11yStore.save(CFG.a11y);
+    applySettings();
+    if (typeof HUD !== 'undefined' && HUD.updateBadges) HUD.updateBadges();
+  }
+
+  uiScaleIn.oninput = () => {
+    CFG.a11y.uiScale = clamp(+uiScaleIn.value, 80, 150);
+    uiScaleVal.textContent = `${CFG.a11y.uiScale}%`;
+    setRangeFill(uiScaleIn);
+    saveAndApplyA11y();
+  };
+  fontScaleIn.oninput = () => {
+    CFG.a11y.fontScale = clamp(+fontScaleIn.value, 100, 150);
+    fontScaleVal.textContent = `${CFG.a11y.fontScale}%`;
+    setRangeFill(fontScaleIn);
+    saveAndApplyA11y();
+  };
+  radarScaleIn.oninput = () => {
+    CFG.a11y.radarScale = clamp(+radarScaleIn.value, 80, 180);
+    radarScaleVal.textContent = `${CFG.a11y.radarScale}%`;
+    setRangeFill(radarScaleIn);
+    saveAndApplyA11y();
+  };
+  lineScaleIn.oninput = () => {
+    CFG.a11y.lineScale = clamp(+lineScaleIn.value, 100, 200);
+    lineScaleVal.textContent = `${CFG.a11y.lineScale}%`;
+    setRangeFill(lineScaleIn);
+    saveAndApplyA11y();
+  };
+  hcChk.onchange = () => {
+    if (typeof SFX !== 'undefined') SFX.click();
+    CFG.a11y.highContrast = hcChk.checked;
+    saveAndApplyA11y();
+  };
+  rmChk.onchange = () => {
+    if (typeof SFX !== 'undefined') SFX.click();
+    CFG.a11y.reduceMotion = rmChk.checked;
+    if (rmChk.checked && typeof HUD !== 'undefined' && HUD.clearChroma) HUD.clearChroma();
+    saveAndApplyA11y();
+  };
+
+  for (const b of modal.querySelectorAll('#cfgCbSeg .cfg-seg-btn')) {
+    b.onclick = () => {
+      if (typeof SFX !== 'undefined') SFX.click();
+      const mode = b.dataset.cb || 'none';
+      CFG.a11y.cbMode = mode;
+      a11yStore.save(CFG.a11y);
+      if (mode === 'none') {
+        applyColorMap(DEFAULT_COLORS);
+      } else if (CB_PALETTES[mode]) {
+        applyColorMap(CB_PALETTES[mode]);
+      }
+      syncAll();
+    };
+  }
+
+  q('cfgA11yPreset').onclick = () => {
+    if (typeof SFX !== 'undefined') SFX.unlockNode();
+    CFG.a11y.uiScale = 120;
+    CFG.a11y.fontScale = 125;
+    CFG.a11y.radarScale = 135;
+    CFG.a11y.lineScale = 140;
+    CFG.a11y.highContrast = true;
+    saveAndApplyA11y();
+    syncAll();
+  };
+
+  q('cfgA11yReset').onclick = () => {
+    if (typeof SFX !== 'undefined') SFX.click();
+    const hadCb = CFG.a11y.cbMode && CFG.a11y.cbMode !== 'none';
+    Object.assign(CFG.a11y, DEFAULT_A11Y);
+    a11yStore.clear();
+    if (hadCb) applyColorMap(DEFAULT_COLORS);
+    else saveAndApplyA11y();
+    syncAll();
+  };
+
   /* ---- Bind Tab 3: Audio & Live Tests ---- */
   const sndChk = q('cfgSoundOn');
   const volIn  = q('cfgVol'), volVal = q('cfgVolVal');
@@ -696,7 +911,9 @@
       const p = PRESETS.find(x => x.id === b.dataset.preset);
       if (!p) return;
       if (typeof SFX !== 'undefined') SFX.click();
+      if (CFG.a11y && CFG.a11y.cbMode !== 'none') { CFG.a11y.cbMode = 'none'; a11yStore.save(CFG.a11y); }
       applyColorMap(p.colors);
+      syncAll();
     };
   }
   for (const inp of modal.querySelectorAll('.ccc-inp')) {
@@ -764,7 +981,8 @@
       return;
     }
     clearTimeout(allTimer); allArm = false;
-    colorStore.clear(); prefsStore.clear();
+    colorStore.clear(); prefsStore.clear(); a11yStore.clear();
+    if (CFG.a11y) Object.assign(CFG.a11y, DEFAULT_A11Y);
     try { localStorage.removeItem(GFX_KEY); } catch (e) {}
     CFG.graphics = 'high'; CFG.labels = true; CFG.dropLines = true; CFG.allies = true;
     CFG.trail = 14; CFG.density = 100; CFG.squad = 'СТРАЙДЕР';
@@ -823,7 +1041,19 @@
     for (const b of modal.querySelectorAll('#cfgCamSeg .cfg-seg-btn')) {
       b.classList.toggle('active', typeof GAME !== 'undefined' && +b.dataset.cidx === GAME.camIdx);
     }
-    // Audio
+    // Accessibility
+    if (CFG.a11y) {
+      uiScaleIn.value = String(CFG.a11y.uiScale); uiScaleVal.textContent = `${CFG.a11y.uiScale}%`; setRangeFill(uiScaleIn);
+      fontScaleIn.value = String(CFG.a11y.fontScale); fontScaleVal.textContent = `${CFG.a11y.fontScale}%`; setRangeFill(fontScaleIn);
+      radarScaleIn.value = String(CFG.a11y.radarScale); radarScaleVal.textContent = `${CFG.a11y.radarScale}%`; setRangeFill(radarScaleIn);
+      lineScaleIn.value = String(CFG.a11y.lineScale); lineScaleVal.textContent = `${CFG.a11y.lineScale}%`; setRangeFill(lineScaleIn);
+      hcChk.checked = !!CFG.a11y.highContrast;
+      rmChk.checked = !!CFG.a11y.reduceMotion;
+      for (const b of modal.querySelectorAll('#cfgCbSeg .cfg-seg-btn')) {
+        b.classList.toggle('active', b.dataset.cb === (CFG.a11y.cbMode || 'none'));
+      }
+    }
+        // Audio
     if (typeof SFX !== 'undefined') {
       sndChk.checked = !SFX.muted;
       const vp = Math.round(SFX.volume * 100), ep = Math.round(SFX.engineVol * 100);

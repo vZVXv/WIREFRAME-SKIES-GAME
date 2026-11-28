@@ -222,7 +222,8 @@ const SFX = {
     const thrMul = altOff ? 0 : (altS > 0 ? clamp((1 - altS * 0.65) * (1 - altF * 0.72), 0.10, 1) : 1);
     const thr = altOff ? 0 : clamp((p.thr || 0.5) * thrMul, 0.08, 1.38);
     const spdNorm = clamp((p.speed || 30) / 68, 0.1, 1.25);
-    const ab = altOff ? 0 : clamp((thr - 1.02) / 0.33, 0, 1) * (1 - altS * 0.85) * (1 - altF);
+    const coughK = clamp(p.engCough || 0, 0, 1);
+    const ab = altOff ? 0 : clamp((thr - 1.02) / 0.33, 0, 1) * (1 - altS * 0.85) * (1 - altF) * (1 - coughK * 0.78);
     const cockpitK = p.cockpit ? 0.68 : 1.0;
     const ordK = p.ordCam ? 0.22 : 1.0; // quieten own jet engine while riding bomb/missile cam
 
@@ -488,9 +489,20 @@ const SFX = {
     this.tone('square', 620, 440, 0.11, 0.065, 0.11);
     this.noiseBurst('white', 'highpass', 2200, 1400, 1.4, 0.14, 0.055, 0.005);
   },
-  engineSputter() {
+  engineSputter(isAB) {
     this.tone('sawtooth', 98, 42, 0.18, 0.075);
     this.noiseBurst('brown', 'lowpass', 420, 110, 0.9, 0.22, 0.09, 0.01);
+    if (isAB) {
+      // Crisp afterburner backfire pop right after the choke
+      this.noiseBurst('white', 'bandpass', 720, 190, 0.9, 0.16, 0.095, 0.005, 0.18);
+      this.tone('triangle', 145, 52, 0.14, 0.068, 0.18);
+    }
+  },
+  cloudWhoosh(intensity) {
+    const k = clamp(intensity || 0.7, 0.25, 1.0);
+    // Soft airy cloud mist rush sweeping smoothly across the canopy
+    this.noiseBurst('white', 'bandpass', 620, 1350, 0.75, 0.72, 0.055 * k, 0.18);
+    this.noiseBurst('brown', 'lowpass', 360, 180, 0.7, 0.65, 0.042 * k, 0.15);
   },
   engineFlameout() {
     // Deep compressor stall thump + unwinding turbine spool-down whine

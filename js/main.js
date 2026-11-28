@@ -61,13 +61,23 @@ function applySettings() {
   }
   if (typeof TERRAIN !== 'undefined' && TERRAIN.setQuality) TERRAIN.setQuality(CFG.graphics);
   if (renderer) {
-    const wantDpr = Math.min(window.devicePixelRatio || 1, CFG.graphics === 'low' ? 1 : 1.5);
+    const wantDpr = targetPixelRatio();
     if (Math.abs(renderer.getPixelRatio() - wantDpr) > 0.01) {
       renderer.setPixelRatio(wantDpr);
       renderer.setSize(window.innerWidth, window.innerHeight, false);
     }
   }
-  if (typeof HUD !== 'undefined') HUD.rMapT = 0;
+  const a11y = CFG.a11y || {};
+  const fMul = clamp((a11y.fontScale || 100) / 100, 1.0, 1.5);
+  const rMul = clamp((a11y.radarScale || 100) / 100, 0.8, 1.8);
+  rootStyle.setProperty('--fs', fMul.toFixed(4));
+  rootStyle.setProperty('--radar', rMul.toFixed(4));
+  if (document.body) {
+    document.body.classList.toggle('a11y-hc', !!a11y.highContrast);
+    document.body.classList.toggle('a11y-rm', !!a11y.reduceMotion);
+  }
+  if (typeof HUD !== 'undefined') { HUD.rMapT = 0; HUD.resize(); }
+  if (typeof camera !== 'undefined' && camera) setLabelScale(camera.aspect);
   if (!ready) return;
   SQUAD.recolor(); ENEMIES.recolor(); ALLIES.recolor();
   CAM.shotT = Math.min(CAM.shotT, CFG.shotLen * 1.2); CAM.heroT = Math.min(CAM.heroT, CFG.shotLen * 1.2);
@@ -77,7 +87,7 @@ function applySettings() {
 function init() {
   const canvas = document.getElementById('c');
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, precision: 'highp', powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setPixelRatio(targetPixelRatio());
   scene = new THREE.Scene(); scene.background = PAL.bg.clone();
   camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.25, 6000);
   TERRAIN.build(scene);
@@ -93,8 +103,16 @@ function init() {
   requestAnimationFrame(frame);
 }
 
+function targetPixelRatio() {
+  const dpr = window.devicePixelRatio || 1;
+  if (CFG.graphics === 'low') return 1;
+  // Already native 4K+ logical viewport: 1:1 physical pixels keeps crisp 4K without oversampling to 6K
+  if (window.innerWidth * window.innerHeight >= 3000 * 1700) return 1;
+  return Math.min(dpr, 1.5);
+}
+
 function resize() {
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, CFG.graphics === 'low' ? 1 : 1.5));
+  renderer.setPixelRatio(targetPixelRatio());
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   camera.aspect = window.innerWidth / Math.max(1, window.innerHeight); camera.updateProjectionMatrix();
   setLabelScale(camera.aspect);
@@ -134,7 +152,9 @@ function draw() {
   SQUAD.draw(); ALLIES.draw(); ENEMIES.draw(); BOSSES.draw(); MISSILES.draw();
   TRACERS.draw(); FLARES.draw(); DEBRIS.draw(); BURSTS.draw(); GAME.draw(); GLOW.drawParts();
   const c = renderer.domElement;
-  LINES.end(c.width, c.height, renderer.getPixelRatio()); GLOW.end(camera, c.height);
+  const a11yLine = (CFG.a11y && CFG.a11y.lineScale) ? clamp(CFG.a11y.lineScale / 100, 1.0, 2.0) : 1;
+  const lineScale = clamp((c.height / 1080) * a11yLine, 0.72, 4.2);
+  LINES.end(c.width, c.height, lineScale); GLOW.end(camera, c.height);
   TERRAIN.update(camera, CAM.focus);
   renderer.render(scene, camera);
 }

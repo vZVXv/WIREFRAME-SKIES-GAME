@@ -165,11 +165,11 @@ const GAME = {
 
   // Combat feedback, G-LOC/Redout, Subsystem Damage & Free Look / Padlock camera state
   threatCount: 0, warnSoundT: 0, hitMarkT: 0, flashT: 0, shake: 0,
-  waterSkim: 0, wasAB: false, wasSupersonic: false, wasAirbrake: false, sonicPulse: 0, vaporConeK: 0,
+  waterSkim: 0, wasAB: false, wasSupersonic: false, wasAirbrake: false, sonicPulse: 0, chromaPulse: 0, hiSpeedK: 0, speedPhase: 0, cloudPhase: 0, rainPhase: 0, vaporConeK: 0,
   pullUpAlarmT: 0, stallAlarmT: 0, flybyCd: 0,
   gBlackout: 0, gRedout: 0, glocT: 0, gDazeT: 0, glocRed: false, glocHiSpd: false, gHeartT: 0, gStrainT: 0,
   sysDmg: { wing: 0, wingSide: 1, engine: 0, hud: 0 },
-  sputterT: 0, dmgSmokeT: 0, wingSmokeT: 0, hudGlitchT: 0, hudGlitchAmt: 0,
+  sputterT: 0, engCough: 0, engBackfire: 0, engCoughT: 0, engCoughDur: 0.42, dmgSmokeT: 0, wingSmokeT: 0, hudGlitchT: 0, hudGlitchAmt: 0,
   altStarve: 0, altFlameout: 0, altSputterT: 0, altEngineOff: false, wasHighAlt: false, thrEffMul: 1,
   freeLook: false, freeYaw: 0, freePitch: 0, freeZoom: 1.0, freeLastCX: null, freeLastCY: null, padlock: false,
   headX: 0, headY: 0, headZ: 0, recoilZ: 0, tailThreat: 0, tailHunterName: '',
@@ -369,6 +369,7 @@ const GAME = {
     const s = this.sysDmg;
     if (amount == null || amount >= 1) {
       s.wing = 0; s.engine = 0; s.hud = 0;
+      this.engCough = 0; this.engBackfire = 0; this.engCoughT = 0;
       this.hudGlitchAmt = 0; this.hudGlitchT = 0;
       this.gBlackout = 0; this.gRedout = 0; this.glocT = 0; this.gDazeT = 0; this.glocRed = false; this.glocHiSpd = false;
       return;
@@ -902,11 +903,12 @@ const GAME = {
     this.bossNextKills = 14;
     this.target = null; this.lockProgress = 0; this.locked = false; this.wasLocked = false;
     this.threatCount = 0; this.shake = 0; this.flashT = 0; this.hitMarkT = 0;
-    this.waterSkim = 0; this.wasAB = false; this.wasSupersonic = false; this.wasAirbrake = false; this.sonicPulse = 0; this.vaporConeK = 0;
+    this.waterSkim = 0; this.wasAB = false; this.wasSupersonic = false; this.wasAirbrake = false; this.sonicPulse = 0; this.chromaPulse = 0; this.hiSpeedK = 0; this.speedPhase = 0; this.cloudPhase = 0; this.rainPhase = 0; this.vaporConeK = 0;
+    if (typeof HUD !== 'undefined' && HUD.clearChroma) HUD.clearChroma();
     this.pullUpAlarmT = 0; this.stallAlarmT = 0; this.flybyCd = 0;
     this.gBlackout = 0; this.gRedout = 0; this.glocT = 0; this.gDazeT = 0; this.glocRed = false; this.glocHiSpd = false; this.gHeartT = 0; this.gStrainT = 0;
     this.sysDmg = { wing: 0, wingSide: 1, engine: 0, hud: 0 };
-    this.sputterT = 0; this.dmgSmokeT = 0; this.wingSmokeT = 0; this.hudGlitchT = 0; this.hudGlitchAmt = 0;
+    this.sputterT = 0; this.engCough = 0; this.engBackfire = 0; this.engCoughT = 0; this.dmgSmokeT = 0; this.wingSmokeT = 0; this.hudGlitchT = 0; this.hudGlitchAmt = 0;
     this.altStarve = 0; this.altFlameout = 0; this.altSputterT = 0; this.altEngineOff = false; this.wasHighAlt = false; this.thrEffMul = 1;
     this.freeLook = false; this.freeYaw = 0; this.freePitch = 0; this.freeLastCX = null; this.freeLastCY = null; this.padlock = false;
     this.headX = 0; this.headY = 0; this.headZ = 0; this.recoilZ = 0; this.tailThreat = 0; this.tailHunterName = '';
@@ -1018,7 +1020,7 @@ const GAME = {
       this.alive = true;
     }
     this.takeoverT = 0; this.takeoverMaxT = 0;
-    this.waterSkim = 0; this.freeLook = false; this.freeYaw = 0; this.freePitch = 0; this.padlock = false; this.gBlackout = 0; this.gRedout = 0; this.glocT = 0; this.gDazeT = 0; this.glocRed = false; this.glocHiSpd = false; this.cockpitRadar.valid = false; this.cockpitRwrMfd.valid = false; this.clearEvasionCorridor(); SFX.silenceLoops();
+    this.waterSkim = 0; this.sonicPulse = 0; this.chromaPulse = 0; this.hiSpeedK = 0; if (typeof HUD !== 'undefined' && HUD.clearChroma) HUD.clearChroma(); this.freeLook = false; this.freeYaw = 0; this.freePitch = 0; this.padlock = false; this.gBlackout = 0; this.gRedout = 0; this.glocT = 0; this.gDazeT = 0; this.glocRed = false; this.glocHiSpd = false; this.cockpitRadar.valid = false; this.cockpitRwrMfd.valid = false; this.clearEvasionCorridor(); SFX.silenceLoops();
     this.state = 'menu';
     if (typeof SQUAD.resetMenuOrbit === 'function') SQUAD.resetMenuOrbit(p0);
     CAM.beginTransition(1.1, p0.pos);
@@ -1044,7 +1046,7 @@ const GAME = {
     this.resetOrdCam(false);
     this.paused = false;
     this.takeoverT = 0; this.takeoverMaxT = 0;
-    this.waterSkim = 0; this.freeLook = false; this.freeYaw = 0; this.freePitch = 0; this.padlock = false; this.gBlackout = 0; this.gRedout = 0; this.glocT = 0; this.gDazeT = 0; this.glocRed = false; this.glocHiSpd = false; this.cockpitRadar.valid = false; this.cockpitRwrMfd.valid = false; this.clearEvasionCorridor(); SFX.silenceLoops();
+    this.waterSkim = 0; this.sonicPulse = 0; this.chromaPulse = 0; this.hiSpeedK = 0; if (typeof HUD !== 'undefined' && HUD.clearChroma) HUD.clearChroma(); this.freeLook = false; this.freeYaw = 0; this.freePitch = 0; this.padlock = false; this.gBlackout = 0; this.gRedout = 0; this.glocT = 0; this.gDazeT = 0; this.glocRed = false; this.glocHiSpd = false; this.cockpitRadar.valid = false; this.cockpitRwrMfd.valid = false; this.clearEvasionCorridor(); SFX.silenceLoops();
     this.state = 'wallpaper';
     SQUAD.planes[0].alive = true;
     SQUAD.planes[0].mode = 'rejoin';
@@ -1058,6 +1060,8 @@ const GAME = {
     this.closeWheel(false);
     this.resetOrdCam(false);
     if (this.paused) {
+      this.chromaPulse = 0;
+      if (typeof HUD !== 'undefined' && HUD.clearChroma) HUD.clearChroma();
       SFX.silenceLoops();
       this.releaseLock();
       HUD.showModal('ПАУЗА', false);
@@ -1249,8 +1253,9 @@ const GAME = {
           dy = e.movementY * 0.85;
         } else {
           if (this.wheelLastCX != null) {
-            dx = (e.clientX - this.wheelLastCX) * 0.95;
-            dy = (e.clientY - this.wheelLastCY) * 0.95;
+            const invU = 0.95 / (HUD.uiScale || 1);
+            dx = (e.clientX - this.wheelLastCX) * invU;
+            dy = (e.clientY - this.wheelLastCY) * invU;
           }
           this.wheelLastCX = e.clientX;
           this.wheelLastCY = e.clientY;
@@ -1806,10 +1811,11 @@ const GAME = {
     this.thrEffMul = altThrMul;
 
     const engDmg = this.sysDmg.engine * tb.sysDmgMul;
-    const engMul = (1 - engDmg * 0.28) * tb.thrustMul * altThrMul;
+    const coughDip = this.engCough > 0.02 ? (1 - this.engCough * (ac.engines === 1 ? 0.38 : 0.22)) : 1;
+    const engMul = (1 - engDmg * 0.28) * tb.thrustMul * altThrMul * coughDip;
     const effTop = ac.topSpd * tb.topSpdMul;
     const tMil = Math.min(1, this.thrActual) * (15.4 * ac.thrust * engMul);
-    const tAb  = Math.max(0, this.thrActual - 1) / 0.35 * (16.8 * ac.thrust * engMul);
+    const tAb  = Math.max(0, this.thrActual - 1) / 0.35 * (16.8 * ac.thrust * engMul * (1 - this.engCough * 0.55));
     const thrustAcc = this.altEngineOff ? 0 : (tMil + tAb) * (0.38 + 0.62 * rho);
     const baseCd = 8.2 / Math.max(0.75, effTop * effTop * 0.92);
     const dragAcc = q * (baseCd + (this.inSpin ? 14.0 : 0) + (this.airbrake ? 19.0 : 0) + wingDmg * 1.4 + 128.0 * aoaRad * aoaRad + 45.0 * betaRad * betaRad);
@@ -1928,7 +1934,7 @@ const GAME = {
       hiSpdBuffet,
       stormTurb
     );
-    this.buffet += (wantBuffet - this.buffet) * Math.min(1, dt * 8);
+    this.buffet = (CFG.a11y && CFG.a11y.reduceMotion) ? 0 : (this.buffet + (wantBuffet - this.buffet) * Math.min(1, dt * 8));
 
     const pullVortex = this.inSpin || Math.abs(this.gLoad) > 3.5 || Math.abs(this.aoa) > 11.5;
     for (let s = 0; s < 2; s++) {
@@ -2412,6 +2418,8 @@ const GAME = {
       BURSTS.spawn(p0.pos, PAL.friend, 5.5, false);
       BURSTS.spawn(p0.pos, PAL.enemy, 3.8, false);
       if (typeof DEBRIS !== 'undefined') DEBRIS.spawn(p0.pos, p0.vel, PAL.friend, { kind: 'air', scale: 1.35, count: 5 });
+      this.sonicPulse = 0; this.chromaPulse = 0; this.hiSpeedK = 0;
+      if (typeof HUD !== 'undefined' && HUD.clearChroma) HUD.clearChroma();
       SFX.silenceLoops();
       SFX.explosion(1.9, TERRAIN.isSea(p0.pos.x, p0.pos.z) && p0.pos.y < 10);
       HUD.showModal('БОРТ УНИЧТОЖЕН', true);
@@ -2441,6 +2449,9 @@ const GAME = {
     if (this.weapToastT > 0) this.weapToastT = Math.max(0, this.weapToastT - dt);
     if (this.lvlBannerT > 0) this.lvlBannerT = Math.max(0, this.lvlBannerT - dt);
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 2.8);
+    if (CFG.a11y && CFG.a11y.reduceMotion) {
+      this.shake = 0; this.buffet = 0; this.flashT = 0; this.chromaPulse = 0; this.hudGlitchAmt = 0;
+    }
     if (this.invuln > 0) this.invuln -= dt;
 
     let feedDirty = false;
@@ -2655,9 +2666,11 @@ const GAME = {
 
     // Supersonic barrier breach (with clean hysteresis: triggers at Mach 1.00, re-arms below Mach 0.94)
     if (this.sonicPulse > 0) this.sonicPulse = Math.max(0, this.sonicPulse - dt * 1.45);
+    if (this.chromaPulse > 0) this.chromaPulse = Math.max(0, this.chromaPulse - dt * 2.15);
     if (this.mach >= 1.0 && !this.wasSupersonic && this.takeoverT <= 0) {
       this.wasSupersonic = true;
       this.sonicPulse = 1.0;
+      this.chromaPulse = 1.0;
       ATMOS.spawnSonicBoom(p0.pos, p0.dir, p0.up);
       SFX.sonicBoom();
       this.shake = Math.min(1.4, this.shake + 0.48);
@@ -2665,6 +2678,17 @@ const GAME = {
     } else if (this.mach < 0.94) {
       this.wasSupersonic = false;
     }
+
+    // High-speed vignette & corner radial speed lines factor (> 1500 km/h) + strictly monotonic effect phases
+    const canSpeedFx = !this.ordCam.active && this.camMode !== 'tactical' && this.camMode !== 'cinematic';
+    const rawSpdK = (canSpeedFx && this.kmh > 1500) ? clamp((this.kmh - 1500) / 800, 0, 1) : 0;
+    const wantSpdK = rawSpdK > 0 ? clamp(rawSpdK * (this.thrActual > 1.05 ? 1.12 : 1.0), 0, 1) : 0;
+    this.hiSpeedK += (wantSpdK - this.hiSpeedK) * Math.min(1, dt * 6.5);
+    if (this.hiSpeedK < 0.002 && wantSpdK === 0) this.hiSpeedK = 0;
+    const abPhaseBoost = this.thrActual > 1.05 && !this.altEngineOff ? 1.18 : 1.0;
+    this.speedPhase += dt * (1.35 + this.hiSpeedK * 1.65) * abPhaseBoost;
+    this.cloudPhase += dt * clamp(p0.speed / 30, 0.75, 2.5);
+    this.rainPhase  += dt * clamp(p0.speed / 35, 0.60, 2.2);
 
     // Live Prandtl-Glauert transonic condensation dome (0.80..1.00 Mach, peaking right before breaking Mach 1.0)
     const coneIn  = smoothstep(0.80, 0.95, this.mach);
@@ -2759,26 +2783,71 @@ const GAME = {
         });
       }
     }
-    if (this.sysDmg.engine > 0.05) {
+    if (this.sysDmg.engine > 0.05 && !this.altEngineOff) {
+      const ed = this.sysDmg.engine;
+      const ac = this.aircraft;
+      const onAB = this.thrActual > 1.03;
+      const side = ac.engines === 1 ? 0 : 1;
+      _gmR.crossVectors(p0.dir, p0.up);
+      if (_gmR.lengthSq() < 1e-4) _gmR.set(1, 0, 0); else _gmR.normalize();
+      _gmUp.crossVectors(_gmR, p0.dir).normalize();
+
       this.dmgSmokeT -= dt;
       if (this.dmgSmokeT <= 0) {
-        this.dmgSmokeT = lerp(0.14, 0.045, this.sysDmg.engine);
-        const ac = this.aircraft;
-        _gmR.crossVectors(p0.dir, p0.up).normalize();
-        const side = ac.engines === 1 ? 0 : 1;
-        _gmP.copy(p0.pos).addScaledVector(p0.dir, -(ac.nozzleZ || 2.7)).addScaledVector(_gmR, (ac.nozzleX || 0.48) * side);
+        this.dmgSmokeT = lerp(0.14, 0.045, ed);
+        _gmP.copy(p0.pos).addScaledVector(p0.dir, -(ac.nozzleZ || 2.7)).addScaledVector(_gmR, (ac.nozzleX || 0.48) * side).addScaledVector(_gmUp, ac.nozzleY || 0);
         GLOW.spawn(_gmP, {
           c: Math.random() < 0.38 ? PAL.warn : PAL.flare,
-          s: (1.5 + this.sysDmg.engine * 2.2) * 0.25,
-          life: 0.45 + this.sysDmg.engine * 0.4,
+          s: (1.5 + ed * 2.2) * 0.25,
+          life: 0.45 + ed * 0.4,
           v: _gmV.copy(p0.dir).multiplyScalar(-12).add(_gmT.set(rand(-3, 3), rand(-2, 4), rand(-3, 3)))
         });
       }
+
+      // Intermittent engine / afterburner coughing cycle (choke cutout -> fiery backfire pop!)
       this.sputterT -= dt;
       if (this.sputterT <= 0) {
-        this.sputterT = rand(2.2, 5.4) / (0.5 + this.sysDmg.engine);
-        SFX.engineSputter();
+        const rateMul = onAB ? 2.65 : 1.0;
+        this.sputterT = rand(1.45, 3.65) / ((0.55 + ed * 1.15) * rateMul);
+        this.engCoughDur = onAB ? rand(0.30, 0.52) : rand(0.24, 0.42);
+        this.engCoughT = this.engCoughDur;
+        if (onAB) this.shake = Math.min(1.25, this.shake + 0.09 + ed * 0.14);
+        SFX.engineSputter(onAB);
+
+        // Emit backfire sparks & ember puffs directly out of the damaged nozzle
+        _gmP.copy(p0.pos).addScaledVector(p0.dir, -(ac.nozzleZ || 2.7)).addScaledVector(_gmR, (ac.nozzleX || 0.48) * side).addScaledVector(_gmUp, ac.nozzleY || 0);
+        const burstN = onAB ? 5 : 2;
+        for (let k = 0; k < burstN; k++) {
+          GLOW.spawn(_gmP, {
+            c: k === 0 ? PAL.white : (k % 2 === 0 ? PAL.warn : PAL.flare),
+            s: (onAB ? rand(1.1, 2.2) : rand(0.7, 1.3)) * (0.75 + ed * 0.45),
+            life: rand(0.22, 0.46),
+            v: _gmV.copy(p0.dir).multiplyScalar(-rand(18, 34)).add(_gmT.set(rand(-3.5, 3.5), rand(-3.5, 3.5), rand(-3.5, 3.5)))
+          });
+        }
       }
+
+      if (this.engCoughT > 0) {
+        this.engCoughT = Math.max(0, this.engCoughT - dt);
+        const u = 1 - this.engCoughT / Math.max(0.05, this.engCoughDur);
+        if (u < 0.56) {
+          // Choke/starve cutout phase: flame collapses & flickers
+          this.engCough = Math.sin((u / 0.56) * Math.PI) * (0.68 + ed * 0.32);
+          this.engBackfire = 0;
+        } else {
+          // Violent re-ignition backfire pop right after the choke!
+          const bu = (u - 0.56) / 0.44;
+          this.engCough = 0;
+          this.engBackfire = Math.sin(bu * Math.PI) * (onAB ? (0.75 + ed * 0.35) : (0.35 + ed * 0.25));
+        }
+      } else {
+        this.engCough = Math.max(0, this.engCough - dt * 6);
+        this.engBackfire = Math.max(0, this.engBackfire - dt * 6);
+      }
+    } else {
+      this.engCough = 0;
+      this.engBackfire = 0;
+      this.engCoughT = 0;
     }
     if (this.sysDmg.hud > 0.05) {
       if (this.hudGlitchT > 0) {
@@ -2809,7 +2878,8 @@ const GAME = {
       engDmg: Math.max(this.sysDmg.engine, this.altStarve * 0.95),
       altStarve: this.altStarve,
       altFlameout: this.altFlameout,
-      altEngineOff: this.altEngineOff
+      altEngineOff: this.altEngineOff,
+      engCough: this.engCough
     });
   },
 
@@ -2878,7 +2948,10 @@ const GAME = {
       if (!this.altEngineOff) {
         const exThr = clamp(this.thrActual * (this.thrEffMul != null ? this.thrEffMul : 1), 0.06, 1.35);
         const exAlpha = this.altFlameout > 0.15 ? clamp(1 - this.altFlameout * (0.55 + Math.sin(T * 75) * 0.35), 0.12, 1) : 1;
-        this.drawJetExhaust(p.pos, p.dir, p.up, ac, exThr, PAL.friend, 0, exAlpha);
+        const dmgEx = this.sysDmg.engine > 0.05
+          ? { sev: this.sysDmg.engine, cough: this.engCough, backfire: this.engBackfire, side: ac.engines === 1 ? 0 : 1 }
+          : null;
+        this.drawJetExhaust(p.pos, p.dir, p.up, ac, exThr, PAL.friend, 0, exAlpha, dmgEx);
       }
       if (this.drawHardpoints3D) this.drawHardpoints3D(p, ac, { isPlayer: true });
       _gmR.crossVectors(p.dir, p.up);

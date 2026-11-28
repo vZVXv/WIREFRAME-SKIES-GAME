@@ -6,7 +6,7 @@ const _gmP = new V3(), _gmD = new V3(), _gmR = new V3(), _gmT = new V3(), _gmUp 
 const CLOUD_BOX = 2600, CLOUD_HALF = CLOUD_BOX * 0.5, CLOUD_BASE_N = 26, CLOUD_EXTRA_N = 32, CLOUD_N = CLOUD_BASE_N + CLOUD_EXTRA_N;
 const WIND_N = 40, RAIN_N = 115, BOLT_N = 4, RAIN_CEIL = 225;
 const WAKE_N = 150, SHIP_WAKE_N = 480, SPRAY_N = 90, WAKE_ALT = 13, BOOM_N = 6;
-const SHIP_SMOKE_N = 150, SHIP_FOAM_N = 68;
+const SHIP_SMOKE_N = 150, SHIP_FOAM_N = 68, CLOUD_FLAKE_N = 36;
 const SKY_R = 5220, SKY_BODY_R = 5140, SKY_BODY_EL = 13.5 * DEG;
 const _atBg = new THREE.Color(), _atCol = new THREE.Color(), _atDark = new THREE.Color(0x5a626c), _atWake = new THREE.Color(), _atVapor = new THREE.Color();
 const _atSmoke = new THREE.Color(), _atSkyGrid = new THREE.Color(), _atSkyTint = new THREE.Color(), _atSkyBody = new THREE.Color();
@@ -24,6 +24,7 @@ const ATMOS = {
   skyGroup: null, skyGridMat: null, skyStarMat: null, skyCrossMat: null,
   skyMoonMesh: null, skyMoonMat: null, skySunMesh: null, skySunMat: null,
   skyAz: 0, celestialMode: 'auto',
+  cloudFlakes: [], cloudVeil: 0, cloudPassT: 0, cloudPassDur: 1.15, cloudCd: 0, cloudBand: 0, inCloud: false,
   wx: 0.25, wxTarget: 0.25, wxState: 'ЯСНО', wxOverride: null,
   flash: 0, boltCd: 3.0,
 
@@ -44,7 +45,7 @@ const ATMOS = {
         x: rand(-CLOUD_HALF, CLOUD_HALF),
         y: extra ? rand(205, 265) : rand(255, 385),
         z: rand(-CLOUD_HALF, CLOUD_HALF),
-        rot, pts, thick: extra ? rand(6, 13) : rand(4, 8.5),
+        rad, rot, pts, thick: extra ? rand(6, 13) : rand(4, 8.5),
         drift: rand(1.6, 4.4),
         extra,
         shade: rand(0.76, 1.0)
@@ -79,6 +80,10 @@ const ATMOS = {
     this.shipFoams = []; this.shipFoamIdx = 0;
     for (let i = 0; i < SHIP_FOAM_N; i++) {
       this.shipFoams.push({ on: false, x: 0, z: 0, r0: 2, r1: 9, age: 0, life: 2.6, amp: 0.8, rot: 0 });
+    }
+    this.cloudFlakes = [];
+    for (let i = 0; i < CLOUD_FLAKE_N; i++) {
+      this.cloudFlakes.push({ on: false, p: new V3(), size: 1.4, life: 0, maxLife: 0.5, rot: 0 });
     }
     this.buildSky();
   },
@@ -275,7 +280,7 @@ const ATMOS = {
         void main() {
           float tw = 0.56 + 0.44 * sin(uTime * aSpeed + aPhase) * (0.72 + 0.28 * cos(uTime * aSpeed * 0.41 + aPhase * 1.63));
           vC = aColor; vTw = tw;
-          gl_PointSize = clamp(aSize * uPR * (0.72 + 0.42 * tw), 1.4, 15.0);
+          gl_PointSize = clamp(aSize * uPR * (0.72 + 0.42 * tw), 1.4, 28.0);
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }`,
       fragmentShader: `
@@ -399,7 +404,7 @@ const ATMOS = {
     this.skyGroup.visible = show;
     if (!show) return;
 
-    const pr = (typeof renderer !== 'undefined' && renderer) ? renderer.getPixelRatio() : 1;
+    const pr = (typeof renderer !== 'undefined' && renderer && renderer.domElement) ? clamp(renderer.domElement.height / 1080, 0.75, 2.5) : 1;
     const isSun = this.celestialMode === 'sun'
       ? true
       : this.celestialMode === 'moon'
@@ -477,6 +482,8 @@ const ATMOS = {
     for (const b of this.booms) b.on = false;
     for (const s of this.shipSmokes) s.on = false;
     for (const f of this.shipFoams) f.on = false;
+    for (const f of this.cloudFlakes) f.on = false;
+    this.cloudVeil = 0; this.cloudPassT = 0; this.cloudCd = 0; this.cloudBand = 0; this.inCloud = false;
   },
 
   spawnSonicBoom(pos, dir, up) {
@@ -684,7 +691,8 @@ const ATMOS = {
     b.on = true; b.t = 0; b.life = rand(0.28, 0.48); b.segs = segs;
     b.hit.set(sx, gy + 1.5, sz);
     const proximity = clamp(1 - dist / 850, 0.2, 1.0);
-    this.flash = Math.max(this.flash, 0.55 + proximity * 0.45);
+    const rmFlash = (CFG.a11y && CFG.a11y.reduceMotion) ? 0.14 : 1.0;
+    this.flash = Math.max(this.flash, (0.55 + proximity * 0.45) * rmFlash);
     GLOW.spawn(b.hit, { c: this.colBolt, s: 12, life: 0.35 });
     GLOW.spawn(_gmP.set(sx, topY, sz), { c: this.colBolt, s: 18, life: 0.4 });
     if (GAME.state === 'play') SFX.thunder(proximity);
@@ -833,8 +841,12 @@ const ATMOS = {
       }
     }
 
-    // Speed-sense airflow streaks around the player's forward flight corridor
-    if (GAME.state !== 'play' || !GAME.alive) return;
+    // Speed-sense airflow streaks & cloud-transit mist around the player's forward flight corridor
+    if (GAME.state !== 'play' || !GAME.alive) {
+      if (this.cloudVeil > 0) this.cloudVeil = Math.max(0, this.cloudVeil - dt * 5);
+      this.cloudPassT = 0; this.inCloud = false;
+      return;
+    }
     const p = SQUAD.planes[0];
     _gmV.copy(p.vel);
     if (_gmV.lengthSq() > 1) _gmV.normalize(); else _gmV.copy(p.dir);
@@ -852,6 +864,80 @@ const ATMOS = {
           .addScaledVector(_gmUp, Math.sin(ang) * rad);
         w.maxLife = rand(0.55, 1.15);
         w.life = w.maxLife;
+      }
+    }
+
+    // ---- Cloud-Layer Fly-Through Detection (~1.15s white veil + accelerated 3D/HUD fog flakes) ----
+    if (this.cloudCd > 0) this.cloudCd = Math.max(0, this.cloudCd - dt);
+    if (this.cloudPassT > 0) this.cloudPassT = Math.max(0, this.cloudPassT - dt);
+
+    const overcastK = clamp((this.wx - 0.36) / 0.32, 0, 1);
+    let insideCell = false;
+    for (let i = 0; i < this.clouds.length; i++) {
+      const c = this.clouds[i];
+      if (c.extra && overcastK < 0.14) continue;
+      const dy = p.pos.y - c.y;
+      if (dy < -c.thick * 2.2 || dy > c.thick * 2.8) continue;
+      const dx = p.pos.x - c.x, dz = p.pos.z - c.z;
+      const rHit = (c.rad || 72) * 1.05;
+      if (dx * dx + dz * dz < rHit * rHit) { insideCell = true; break; }
+    }
+
+    // Main cloud deck band: lower & thicker in cloudy/rain/storm, higher in clear weather
+    const deckLo = lerp(255, 206, overcastK);
+    const deckHi = lerp(338, 272, overcastK);
+    const curBand = p.pos.y < deckLo ? -1 : p.pos.y > deckHi ? 1 : 0;
+    const crossedDeck = this.cloudBand !== 0 && curBand !== this.cloudBand && (curBand === 0 || (this.cloudBand * curBand < 0));
+    const enteredCell = insideCell && !this.inCloud;
+    this.cloudBand = curBand;
+    this.inCloud = insideCell;
+
+    const canCloudFx = !GAME.ordCam.active && GAME.takeoverT <= 0;
+    if (canCloudFx && (crossedDeck || enteredCell) && this.cloudCd <= 0) {
+      this.cloudPassDur = clamp(1.05 + (overcastK * 0.32) + (insideCell ? 0.18 : 0), 1.0, 1.45);
+      this.cloudPassT = this.cloudPassDur;
+      this.cloudCd = 1.85;
+      SFX.cloudWhoosh(0.55 + overcastK * 0.45);
+    }
+
+    let wantVeil = 0;
+    if (canCloudFx) {
+      if (this.cloudPassT > 0) {
+        const u = 1 - this.cloudPassT / Math.max(0.2, this.cloudPassDur);
+        // Quick smooth ramp-in (first 18%), soft lingering ~1s white mist fade-out
+        const env = u < 0.18 ? smoothstep(0, 0.18, u) : Math.pow(1 - (u - 0.18) / 0.82, 1.35);
+        wantVeil = Math.max(wantVeil, env * (0.76 + overcastK * 0.24));
+      }
+      if (insideCell) {
+        wantVeil = Math.max(wantVeil, 0.46 + overcastK * 0.30);
+      }
+    }
+    this.cloudVeil += (wantVeil - this.cloudVeil) * Math.min(1, dt * (wantVeil > this.cloudVeil ? 10.5 : 4.2));
+    if (this.cloudVeil < 0.004 && wantVeil === 0) this.cloudVeil = 0;
+
+    // Update accelerated 3D fog flakes whipping past the aircraft while crossing clouds
+    const wantFlakes = this.cloudVeil > 0.04 ? Math.ceil(CLOUD_FLAKE_N * clamp(this.cloudVeil * 1.15, 0.2, 1)) : 0;
+    const flakePush = p.speed * 0.55 + 18;
+    for (let i = 0; i < CLOUD_FLAKE_N; i++) {
+      const f = this.cloudFlakes[i];
+      if (f.on) {
+        f.life -= dt;
+        // Drift backwards faster relative to aircraft to emphasize crisp cloud-transit speed
+        f.p.addScaledVector(_gmV, -flakePush * dt);
+        f.rot += dt * 1.8;
+        if (f.life <= 0 || f.p.distanceToSquared(p.pos) > 120 * 120) f.on = false;
+      }
+      if (!f.on && i < wantFlakes) {
+        const ang = rand(0, TAU), rad = rand(5.5, 34), ahead = rand(26, 98);
+        f.on = true;
+        f.p.copy(p.pos)
+          .addScaledVector(_gmV, ahead)
+          .addScaledVector(_gmR, Math.cos(ang) * rad)
+          .addScaledVector(_gmUp, Math.sin(ang) * rad);
+        f.size = rand(1.1, 2.8);
+        f.maxLife = rand(0.32, 0.64);
+        f.life = f.maxLife;
+        f.rot = rand(0, TAU);
       }
     }
   },
@@ -1130,6 +1216,30 @@ const ATMOS = {
         this.colWind, a, 0.01, 1.1
       );
     }
+
+    // 5. Accelerated 3D cloud mist flakes streaking past aircraft during cloud-layer transit
+    if (this.cloudVeil > 0.02) {
+      const cv = this.cloudVeil;
+      const tailL = 3.2 + clamp(p.speed / 28, 0.6, 2.6) * 4.8;
+      const R = CAM.right, U = CAM.upv;
+      for (let i = 0; i < CLOUD_FLAKE_N; i++) {
+        const f = this.cloudFlakes[i];
+        if (!f.on) continue;
+        const u = f.life / f.maxLife;
+        const a = Math.sin(u * Math.PI) * cv * 0.56;
+        if (a < 0.025) continue;
+        // Elongated rushing fog streak + wispy cross-flake diamond
+        LINES.add(
+          f.p.x, f.p.y, f.p.z,
+          f.p.x - _gmV.x * tailL, f.p.y - _gmV.y * tailL, f.p.z - _gmV.z * tailL,
+          PAL.white, a, 0.02, 1.45
+        );
+        const cs = Math.cos(f.rot) * f.size, sn = Math.sin(f.rot) * f.size;
+        const wx = R.x * cs + U.x * sn, wy = R.y * cs + U.y * sn, wz = R.z * cs + U.z * sn;
+        LINES.add(f.p.x - wx, f.p.y - wy, f.p.z - wz, f.p.x + wx, f.p.y + wy, f.p.z + wz, PAL.white, a * 0.62, a * 0.62, 1.1);
+        GLOW.dot(f.p, f.size * 1.15, PAL.white, a * 0.42);
+      }
+    }
   },
 
   shift(dx, dz) {
@@ -1142,6 +1252,7 @@ const ATMOS = {
     for (const b of this.booms) { if (b.on) { b.p.x -= dx; b.p.z -= dz; } }
     for (const s of this.shipSmokes) { if (s.on) { s.x -= dx; s.z -= dz; } }
     for (const f of this.shipFoams) { if (f.on) { f.x -= dx; f.z -= dz; } }
+    for (const f of this.cloudFlakes) { if (f.on) { f.p.x -= dx; f.p.z -= dz; } }
     for (const b of this.bolts) {
       if (!b.on) continue;
       b.hit.x -= dx; b.hit.z -= dz;

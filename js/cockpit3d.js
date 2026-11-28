@@ -1422,10 +1422,10 @@ Object.assign(GAME, {
       const rainAmt = clamp((ATMOS.wx - 0.60) / 0.28, 0, 1) * ATMOS.rainAltFactor(p.pos.y);
       if (rainAmt > 0.08) {
         const nDrops = Math.floor(8 + rainAmt * 10);
-        const spdK = clamp(p.speed / 35, 0.6, 2.2);
+        const rPhase = this.rainPhase;
         for (let k = 0; k < nDrops; k++) {
           const side = (k % 2 === 0) ? -1 : 1;
-          const phase = (T * (1.2 + (k % 4) * 0.32) * spdK + k * 0.37) % 1;
+          const phase = (rPhase * (1.2 + (k % 4) * 0.32) + k * 0.37) % 1;
           const rx = side * (0.42 + ((k * 0.19) % 0.48));
           const ry = lerp(-0.28, 0.60, phase);
           const rz = lerp(1.42, 0.96, phase);
@@ -1437,15 +1437,15 @@ Object.assign(GAME, {
     }
   },
 
-  /* ---- Shared 3D Wireframe Jet Engine Exhaust (4-rib flame cone + shock-diamond rings; used by Player, Wingmen & Allied Fighters) ---- */
-  drawJetExhaust(pos, dir, up, ac, thrVal, baseCol, phase, alphaMul) {
+  /* ---- Shared 3D Wireframe Jet Engine Exhaust (4-rib flame cone + shock-diamond rings + damaged-engine coughing afterburner) ---- */
+  drawJetExhaust(pos, dir, up, ac, thrVal, baseCol, phase, alphaMul, dmg) {
     const aMul = alphaMul == null ? 1 : alphaMul;
     if (aMul < 0.03) return;
     const thr = clamp(thrVal, 0.1, 1.35);
     const isAB = thr > 1.03;
-    const flick = 0.85 + Math.sin(T * 58 + (phase || 0)) * 0.15;
-    const exLen = (1.6 + thr * 2.8 + (isAB ? 2.5 : 0)) * flick;
-    const exCol = isAB ? PAL.flare : (baseCol || PAL.friend);
+    const baseFlick = 0.85 + Math.sin(T * 58 + (phase || 0)) * 0.15;
+    const baseLen = (1.6 + thr * 2.8 + (isAB ? 2.5 : 0)) * baseFlick;
+    const baseExCol = isAB ? PAL.flare : (baseCol || PAL.friend);
     _gmR.crossVectors(dir, up);
     if (_gmR.lengthSq() < 1e-4) _gmR.set(1, 0, 0); else _gmR.normalize();
     _gmUp.crossVectors(_gmR, dir).normalize();
@@ -1455,27 +1455,74 @@ Object.assign(GAME, {
     const nSep = (ac && ac.nozzleX) || 0.48;
     const nUp  = (ac && ac.nozzleY) || 0;
     const nBack = (ac && ac.nozzleZ) || 2.7;
-    const r0 = single ? (isAB ? 0.56 : 0.38) : (isAB ? 0.44 : 0.30);
-    const rings = isAB ? 3 : 2;
+    const r0Base = single ? (isAB ? 0.56 : 0.38) : (isAB ? 0.44 : 0.30);
+    const baseRings = isAB ? 3 : 2;
 
     for (const side of sides) {
       const nx = pos.x - dir.x * nBack + _gmR.x * (nSep * side) + _gmUp.x * nUp;
       const ny = pos.y - dir.y * nBack + _gmR.y * (nSep * side) + _gmUp.y * nUp;
       const nz = pos.z - dir.z * nBack + _gmR.z * (nSep * side) + _gmUp.z * nUp;
-      const tipX = nx - dir.x * exLen, tipY = ny - dir.y * exLen, tipZ = nz - dir.z * exLen;
+
+      let exLen = baseLen, r0 = r0Base, rings = baseRings, nMul = aMul;
+      let exCol = baseExCol, tipOffR = 0, tipOffU = 0;
+      const isDmgNozzle = !!(dmg && dmg.sev > 0.05 && (single || side === dmg.side || dmg.sev > 0.72));
+
+      if (isDmgNozzle) {
+        const kNoz = (single || side === dmg.side) ? 1.0 : 0.38;
+        const sev = dmg.sev * kNoz;
+        const cough = (dmg.cough || 0) * kNoz;
+        const backfire = (dmg.backfire || 0) * kNoz;
+
+        // Ragged continuous combustion instability when damaged (strongest on afterburner!)
+        const ragWave = Math.sin(T * 43 + side * 2.1) * Math.sin(T * 19.3 + 0.7);
+        const microCut = (isAB && ragWave < -0.52) ? (1 - sev * 0.55) : 1.0;
+        const jitter = 1 + ragWave * sev * (isAB ? 0.34 : 0.16);
+
+        if (cough > 0.06) {
+          // Choking cutout: flame collapses, dims & stutters erratically
+          const stutter = (Math.floor(T * 42) % 3 === 0) ? 0.22 : 1.0;
+          exLen *= clamp((1 - cough * 0.78) * stutter, 0.14, 1.0);
+          r0 *= clamp(1 - cough * 0.35, 0.55, 1.0);
+          nMul *= clamp((1 - cough * 0.68) * (0.45 + 0.55 * stutter), 0.10, 1.0);
+          rings = cough > 0.45 ? 1 : Math.max(1, rings - 1);
+          exCol = PAL.warn;
+        } else if (backfire > 0.06) {
+          // Violent backfire sneeze/pop: flame surges longer & flares orange-red!
+          exLen *= (1.08 + backfire * (isAB ? 0.58 : 0.38));
+          r0 *= (1.0 + backfire * 0.46);
+          nMul = Math.min(1.0, nMul * (1.0 + backfire * 0.25));
+          exCol = (Math.floor(T * 36) % 2 === 0) ? PAL.warn : PAL.flare;
+          GLOW.dot(_gmP.set(nx, ny, nz), (1.4 + backfire * 1.6) * (isAB ? 1.15 : 0.8), PAL.warn, backfire * 0.92);
+        } else {
+          exLen *= clamp(jitter * microCut, 0.32, 1.28);
+          nMul *= clamp(microCut * (1 - sev * 0.14), 0.22, 1.0);
+          if (isAB && ragWave < -0.22) exCol = PAL.warn;
+        }
+
+        // Lateral flame whip / sputter sway on damaged engine
+        const whip = (sev * (isAB ? 0.26 : 0.10) + cough * 0.24 + backfire * 0.36);
+        tipOffR = Math.sin(T * 51 + side) * whip;
+        tipOffU = Math.cos(T * 37 + side * 1.7) * whip;
+      }
+
+      if (nMul < 0.03) continue;
+      const tipX = nx - dir.x * exLen + _gmR.x * tipOffR + _gmUp.x * tipOffU;
+      const tipY = ny - dir.y * exLen + _gmR.y * tipOffR + _gmUp.y * tipOffU;
+      const tipZ = nz - dir.z * exLen + _gmR.z * tipOffR + _gmUp.z * tipOffU;
 
       for (let k = 0; k < 4; k++) {
         const a = k * Math.PI * 0.5 + 0.785;
         const ox = (_gmR.x * Math.cos(a) + _gmUp.x * Math.sin(a)) * r0;
         const oy = (_gmR.y * Math.cos(a) + _gmUp.y * Math.sin(a)) * r0;
         const oz = (_gmR.z * Math.cos(a) + _gmUp.z * Math.sin(a)) * r0;
-        LINES.add(nx + ox, ny + oy, nz + oz, tipX, tipY, tipZ, exCol, (isAB ? 0.92 : 0.55) * aMul, 0.05 * aMul, isAB ? 1.45 : 1.05);
+        LINES.add(nx + ox, ny + oy, nz + oz, tipX, tipY, tipZ, exCol, (isAB ? 0.92 : 0.55) * nMul, 0.05 * nMul, isAB ? 1.45 : 1.05);
       }
       for (let m = 1; m <= rings; m++) {
         const f = m / (rings + 1);
         const rx = lerp(nx, tipX, f), ry = lerp(ny, tipY, f), rz = lerp(nz, tipZ, f);
         const rr = r0 * (1 - f * 0.76) * (m % 2 === 1 ? 1.12 : 0.78);
-        const ra = (1 - f) * (isAB ? 0.85 : 0.45) * aMul;
+        const ra = (1 - f) * (isAB ? 0.85 : 0.45) * nMul;
+        const ringCol = (isAB && m === 1 && (!isDmgNozzle || !(dmg.cough > 0.25))) ? PAL.white : exCol;
         for (let k = 0; k < 4; k++) {
           const a0 = k * Math.PI * 0.5, a1 = (k + 1) * Math.PI * 0.5;
           const x0 = rx + (_gmR.x * Math.cos(a0) + _gmUp.x * Math.sin(a0)) * rr;
@@ -1484,7 +1531,7 @@ Object.assign(GAME, {
           const x1 = rx + (_gmR.x * Math.cos(a1) + _gmUp.x * Math.sin(a1)) * rr;
           const y1 = ry + (_gmR.y * Math.cos(a1) + _gmUp.y * Math.sin(a1)) * rr;
           const z1 = rz + (_gmR.z * Math.cos(a1) + _gmUp.z * Math.sin(a1)) * rr;
-          LINES.add(x0, y0, z0, x1, y1, z1, isAB && m === 1 ? PAL.white : exCol, ra, ra, 1.0);
+          LINES.add(x0, y0, z0, x1, y1, z1, ringCol, ra, ra, 1.0);
         }
       }
     }

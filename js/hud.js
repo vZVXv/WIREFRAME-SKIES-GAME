@@ -3,10 +3,56 @@
 const _hProj = new V3(), _hLead = new V3(), _hU0 = new V3(), _hR0 = new V3(), _hVel = new V3();
 const RADAR_RANGES = [550, 950, 1500];
 const RADAR_RES = 28;
+const SPEED_RAYS = (() => {
+  const arr = [], N = 68;
+  let s = 94217;
+  const sr = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+  for (let i = 0; i < N; i++) {
+    // Cluster extra rays toward the 4 diagonal screen corners while keeping full 360° perimeter coverage
+    let ang = (i / N) * TAU + (sr() - 0.5) * 0.065;
+    if (i >= 44) {
+      const corner = (i % 4) * (Math.PI * 0.5) + Math.PI * 0.25;
+      ang = corner + (sr() - 0.5) * 0.52;
+    }
+    const cornerW = Math.abs(Math.sin(2 * ang)); // 1.0 in corners, 0.0 on cardinal axes
+    arr.push({
+      ang,
+      ca: Math.cos(ang),
+      sa: Math.sin(ang),
+      cornerW,
+      phase: sr(),
+      spd: 1.55 + sr() * 1.45,
+      lenK: 0.72 + sr() * 0.68,
+      width: 0.85 + sr() * 0.85,
+      thr: cornerW > 0.55 ? sr() * 0.62 : (0.28 + sr() * 0.62)
+    });
+  }
+  return arr;
+})();
 
-const HUD_FONT = '600 13px "Bahnschrift", "Consolas", "Lucida Console", monospace';
-const HUD_FONT_SM = '600 11px "Bahnschrift", "Consolas", "Lucida Console", monospace';
-const HUD_FONT_LG = '700 16px "Bahnschrift", "Consolas", "Lucida Console", monospace';
+const CLOUD_WISPS = (() => {
+  const arr = [], N = 34;
+  let s = 48151;
+  const sr = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+  for (let i = 0; i < N; i++) {
+    const ang = (i / N) * TAU + (sr() - 0.5) * 0.14;
+    arr.push({
+      ca: Math.cos(ang),
+      sa: Math.sin(ang),
+      cornerW: Math.abs(Math.sin(2 * ang)),
+      phase: sr(),
+      spd: 1.45 + sr() * 1.55,
+      size: 16 + sr() * 34,
+      stretch: 2.2 + sr() * 2.4,
+      alpha: 0.45 + sr() * 0.55
+    });
+  }
+  return arr;
+})();
+
+let HUD_FONT = '600 13px "Bahnschrift", "Consolas", "Lucida Console", monospace';
+let HUD_FONT_SM = '600 11px "Bahnschrift", "Consolas", "Lucida Console", monospace';
+let HUD_FONT_LG = '700 16px "Bahnschrift", "Consolas", "Lucida Console", monospace';
 
 function slotsLabel(n) {
   return n === 1 ? '1 ПОДВЕС' : n < 5 ? `${n} ПОДВЕСА` : `${n} ПОДВЕСОВ`;
@@ -119,7 +165,7 @@ const HUD = {
   creditsOpen: false,
   langModal: {}, eaModal: {}, langOpen: false, eaOpen: false, callsignOpen: false, callsignPrompted: false,
   dbg: {}, dbgAuth: {}, debugOpen: false, dbgAuthOpen: false, debugAuthed: false, debugWasPaused: false, dbgCount: 2, dbgAce: false,
-  hCanvas: null, hCtx: null, hW: 0, hH: 0, hPR: 1,
+  hCanvas: null, hCtx: null, hW: 0, hH: 0, hPR: 1, uiScale: 1, radarScale: 1,
   rCanvas: null, rCtx: null, rSize: 164,
   rMap: null, rMapCtx: null, rMapImg: null, rMapT: 0, rMapRange: 0,
   radarIdx: 1,
@@ -144,14 +190,35 @@ const HUD = {
   },
 
   resize() {
+    const rawW = Math.max(1, window.innerWidth);
+    const rawH = Math.max(1, window.innerHeight);
+    const a11y = (typeof CFG !== 'undefined' && CFG.a11y) ? CFG.a11y : {};
+    const uMul = clamp((a11y.uiScale || 100) / 100, 0.80, 1.50);
+    const fMul = clamp((a11y.fontScale || 100) / 100, 1.00, 1.50);
+    const rMul = clamp((a11y.radarScale || 100) / 100, 0.80, 1.80);
+    const baseU = clamp(Math.min(rawH / 1080, rawW / 1600), 0.62, 2.25);
+    const u = clamp(baseU * uMul, 0.55, 2.65);
+    this.uiScale = u;
+    this.fontScale = fMul;
+    this.radarScale = rMul;
+    document.documentElement.style.setProperty('--ui', u.toFixed(4));
+    document.documentElement.style.setProperty('--fs', fMul.toFixed(4));
+    document.documentElement.style.setProperty('--radar', rMul.toFixed(4));
+    const fFam = '"Bahnschrift", "Consolas", "Lucida Console", monospace';
+    const fWgt = a11y.highContrast ? '700' : '600';
+    HUD_FONT    = `${fWgt} ${Math.round(13 * fMul)}px ${fFam}`;
+    HUD_FONT_SM = `${fWgt} ${Math.round(11 * fMul)}px ${fFam}`;
+    HUD_FONT_LG = `700 ${Math.round(16 * fMul)}px ${fFam}`;
     if (!this.hCanvas) return;
-    this.hPR = Math.min(window.devicePixelRatio || 1, 1.5);
-    this.hW = window.innerWidth;
-    this.hH = window.innerHeight;
-    this.hCanvas.width = Math.max(1, Math.floor(this.hW * this.hPR));
-    this.hCanvas.height = Math.max(1, Math.floor(this.hH * this.hPR));
+    const isLow = typeof CFG !== 'undefined' && CFG.graphics === 'low';
+    this.hPR = Math.min(window.devicePixelRatio || 1, isLow ? 1 : 2);
+    // Virtual 1080p-normalized logical coordinates so HUD & Fighter Reticle scale identically on 720p, 1080p, 2K & 4K!
+    this.hW = rawW / u;
+    this.hH = rawH / u;
+    this.hCanvas.width = Math.max(1, Math.floor(rawW * this.hPR));
+    this.hCanvas.height = Math.max(1, Math.floor(rawH * this.hPR));
     if (this.rCanvas) {
-      const s = Math.floor(this.rSize * this.hPR);
+      const s = Math.max(1, Math.floor(this.rSize * rMul * u * this.hPR));
       this.rCanvas.width = s;
       this.rCanvas.height = s;
     }
@@ -189,24 +256,29 @@ const HUD = {
           <button class="menu-btn" id="mBtnCredits"><span>✦ АВТОРЫ</span><small>О ПРОЕКТЕ</small></button>
         </div>
         <div class="menu-hint menu-ver">
-          ВЕРСИЯ ИГРЫ: <b>${window.GAME_VERSION || 'BETA v3.0.0 · СБОРКА 131'}</b>
+          ВЕРСИЯ ИГРЫ: <b>${window.GAME_VERSION || 'BETA v3.0.8 · СБОРКА 139'}</b>
         </div>
       </div>
-      <div class="menu-support" id="menuSupport">
-        <div class="ms-pop" id="mSupportPop">
-          <div class="ms-note">Добровольная поддержка развития игры</div>
-          <a class="ms-link" href="https://boosty.to/zvx/donate" target="_blank" rel="noopener noreferrer">
-            <span class="ms-link-info"><strong data-no-i18n>Boosty</strong><small>Поддержка на Boosty</small></span>
-            <span class="ms-arr">↗</span>
-          </a>
-          <a class="ms-link" href="https://yoomoney.ru/fundraise/1LPL4SLOERU.261126" target="_blank" rel="noopener noreferrer">
-            <span class="ms-link-info"><strong>ЮMoney</strong><small>Перевод через ЮMoney</small></span>
-            <span class="ms-arr">↗</span>
-          </a>
+      <div class="menu-corner-bar" id="menuCorner">
+        <a class="ms-btn ms-changelog" id="mBtnChangelog" href="changelog.html" target="_blank" rel="noopener noreferrer">
+          <span class="ms-ico">▤</span><span>ИСТОРИЯ ВЕРСИЙ</span><span class="ms-ext">↗</span>
+        </a>
+        <div class="menu-support" id="menuSupport">
+          <div class="ms-pop" id="mSupportPop">
+            <div class="ms-note">Добровольная поддержка развития игры</div>
+            <a class="ms-link" href="https://boosty.to/zvx/donate" target="_blank" rel="noopener noreferrer">
+              <span class="ms-link-info"><strong data-no-i18n>Boosty</strong><small>Поддержка на Boosty</small></span>
+              <span class="ms-arr">↗</span>
+            </a>
+            <a class="ms-link" href="https://yoomoney.ru/fundraise/1LPL4SLOERU.261126" target="_blank" rel="noopener noreferrer">
+              <span class="ms-link-info"><strong>ЮMoney</strong><small>Перевод через ЮMoney</small></span>
+              <span class="ms-arr">↗</span>
+            </a>
+          </div>
+          <button class="ms-btn" id="mBtnSupport" type="button" aria-expanded="false">
+            <span class="ms-ico">♡</span><span>ПОДДЕРЖАТЬ ПРОЕКТ</span>
+          </button>
         </div>
-        <button class="ms-btn" id="mBtnSupport" type="button" aria-expanded="false">
-          <span class="ms-ico">♡</span><span>ПОДДЕРЖАТЬ ПРОЕКТ</span>
-        </button>
       </div>
     `;
     document.body.appendChild(root);
@@ -217,7 +289,7 @@ const HUD = {
       play: q('mBtnPlay'), hangar: q('mBtnHangar'), hangarVal: q('mHangarVal'),
       tree: q('mBtnTree'), treeVal: q('mTreeVal'),
       guide: q('mBtnGuide'), ency: q('mBtnEncy'),
-      settings: q('mBtnSettings'), wall: q('mBtnWall'), credits: q('mBtnCredits'),
+      settings: q('mBtnSettings'), wall: q('mBtnWall'), changelog: q('mBtnChangelog'), credits: q('mBtnCredits'),
       support: q('menuSupport'), supportBtn: q('mBtnSupport')
     };
     this.menu.play.onclick = () => { SFX.unlock(); SFX.click(); this.closeSupport(); GAME.startPlay(false); };
@@ -227,6 +299,7 @@ const HUD = {
     this.menu.ency.onclick = () => { SFX.unlock(); SFX.click(); this.closeSupport(); this.openEncy(); };
     this.menu.settings.onclick = () => { SFX.unlock(); SFX.click(); this.closeSupport(); GAME.openSettingsDrawer(true); };
     this.menu.wall.onclick = () => { SFX.unlock(); SFX.click(); this.closeSupport(); GAME.enterWallpaper(); };
+    if (this.menu.changelog) this.menu.changelog.onclick = () => { SFX.unlock(); SFX.click(); this.closeSupport(); };
     this.menu.credits.onclick = () => { SFX.unlock(); SFX.click(); this.closeSupport(); this.openCredits(); };
     if (this.menu.mpEditCs) this.menu.mpEditCs.onclick = () => { SFX.unlock(); SFX.click(); this.closeSupport(); this.openCallsign(true); };
     if (this.menu.supportBtn) {
@@ -337,7 +410,8 @@ const HUD = {
       wSlots: [0, 1, 2, 3, 4].map(i => ({ el: q(`wSlot${i}`), key: q(`wKey${i}`), ico: q(`wIco${i}`), name: q(`wName${i}`), fill: q(`wFill${i}`) })),
       modal: q('hudModal'), card: q('hudCard'), title: q('hudModalTitle'), stats: q('hudStats'),
       btnResume: q('btnResume'), btnRestart: q('btnRestart'),
-      btnSettings: q('btnSettings'), btnMenu: q('btnMenu'), autoBtn: q('hudAutoBtn'), deathCredit: q('hudDeathCredit')
+      btnSettings: q('btnSettings'), btnMenu: q('btnMenu'), autoBtn: q('hudAutoBtn'), deathCredit: q('hudDeathCredit'),
+      canvas3d: q('c'), caOffR: q('caOffR'), caOffB: q('caOffB')
     };
 
     this.hCanvas = q('hudHorizon');
@@ -563,7 +637,7 @@ const HUD = {
   draw() {
     if (GAME.state !== 'play') return;
     const H = this.el, p = SQUAD.planes[0], D = this._dom;
-    const flashOn = GAME.flashT > 0;
+    const flashOn = GAME.flashT > 0 && !(CFG.a11y && CFG.a11y.reduceMotion);
     if (D.flash !== flashOn) { D.flash = flashOn; H.flash.classList.toggle('on', flashOn); }
 
     if (D.score !== GAME.score) { D.score = GAME.score; H.score.textContent = String(GAME.score).padStart(6, '0'); }
@@ -705,8 +779,47 @@ const HUD = {
     const lockHintOn = GAME.alive && !GAME.paused && GAME.takeoverT <= 0 && !this.controlsOpen && !this.settingsOpen && !this.hangarOpen && !this.treeOpen && !this.debugOpen && !this.dbgAuthOpen && !GAME.ptrLocked && CAM.transDur <= 0;
     if (D.lockHint !== lockHintOn) { D.lockHint = lockHintOn; H.lockHint.classList.toggle('on', lockHintOn); }
 
+    this.updateChroma();
     this.drawRadar(p);
     this.drawFighterHUD(p, pullUp);
+  },
+
+  clearChroma() {
+    const H = this.el, D = this._dom;
+    if (!H || !H.canvas3d) return;
+    if (D.caOn) {
+      D.caOn = false;
+      H.canvas3d.style.filter = '';
+      if (H.caOffR) { H.caOffR.setAttribute('dx', '0'); H.caOffR.setAttribute('dy', '0'); }
+      if (H.caOffB) { H.caOffB.setAttribute('dx', '0'); H.caOffB.setAttribute('dy', '0'); }
+    }
+  },
+
+  /* ---- Short Chromatic Aberration (RGB-shift) Impulse on Mach 1.0 Breach ---- */
+  updateChroma() {
+    const H = this.el, D = this._dom;
+    if (!H || !H.canvas3d || !H.caOffR || !H.caOffB) return;
+    const cp = (GAME.alive && !GAME.paused && !GAME.ordCam.active && !(CFG.a11y && CFG.a11y.reduceMotion)) ? GAME.chromaPulse : 0;
+    if (cp <= 0.01) {
+      this.clearChroma();
+      return;
+    }
+    // Sharp primary Mach 1.0 snap + brief secondary N-wave rebound
+    const env = Math.pow(cp, 1.45) * (0.82 + 0.28 * Math.sin(cp * Math.PI * 3.0));
+    const dx = Math.max(0, env * 8.5 * (this.uiScale || 1));
+    const dy = dx * 0.16;
+    if (dx <= 0.14) {
+      this.clearChroma();
+      return;
+    }
+    H.caOffR.setAttribute('dx', (-dx).toFixed(2));
+    H.caOffR.setAttribute('dy', (-dy).toFixed(2));
+    H.caOffB.setAttribute('dx', dx.toFixed(2));
+    H.caOffB.setAttribute('dy', dy.toFixed(2));
+    if (!D.caOn) {
+      D.caOn = true;
+      H.canvas3d.style.filter = 'url(#caFilter)';
+    }
   },
 
   /* ---- Targeting-Pod Frame Overlay while watching Bomb/Missile Cam ---- */
@@ -912,18 +1025,24 @@ const HUD = {
     const pr = this.hPR, W = this.hW, H = this.hH;
     const cx = W * 0.5, cy = H * 0.5;
     const hr = Math.round(PAL.hud.r * 255), hg = Math.round(PAL.hud.g * 255), hb = Math.round(PAL.hud.b * 255);
+    const a11y = (typeof CFG !== 'undefined' && CFG.a11y) ? CFG.a11y : {};
+    const hc = !!a11y.highContrast;
+    const rm = !!a11y.reduceMotion;
+    const fs = this.fontScale || 1;
+    const lwK = clamp((a11y.lineScale || 100) / 100, 1.0, 1.85);
     const G = CFG.colors.hud;
-    const G_DIM = `rgba(${hr}, ${hg}, ${hb}, 0.55)`;
-    const G_SOFT = `rgba(${hr}, ${hg}, ${hb}, 0.28)`;
-    const G_GLOW = `rgba(${hr}, ${hg}, ${hb}, 0.78)`;
+    const G_DIM = `rgba(${hr}, ${hg}, ${hb}, ${hc ? '0.88' : '0.55'})`;
+    const G_SOFT = `rgba(${hr}, ${hg}, ${hb}, ${hc ? '0.50' : '0.28'})`;
+    const G_GLOW = `rgba(${hr}, ${hg}, ${hb}, ${hc ? '0.95' : '0.78'})`;
     const WARN = CFG.colors.warn;
     const AMBER = CFG.colors.flare;
 
+    const sc = pr * (this.uiScale || 1);
     ctx.save();
-    ctx.scale(pr, pr);
+    ctx.scale(sc, sc);
 
-    // Damaged Avionics / HUD CRT Glitch Jitter & Static Scanlines
-    if (GAME.sysDmg.hud > 0.05 && GAME.hudGlitchAmt > 0.05) {
+    // Damaged Avionics / HUD CRT Glitch Jitter & Static Scanlines (disabled in Reduce Motion mode)
+    if (!rm && GAME.sysDmg.hud > 0.05 && GAME.hudGlitchAmt > 0.05) {
       const ga = GAME.hudGlitchAmt;
       if (Math.random() < ga * 0.22) {
         // Brief horizontal scanline dropout
@@ -949,8 +1068,8 @@ const HUD = {
     const isCockpit = GAME.camMode === 'cockpit';
     const isFlightCam = GAME.camMode !== 'tactical' && GAME.camMode !== 'cinematic';
 
-    const boxH = clamp(H * (isCockpit ? 0.78 : 0.70), 330, 600);
-    const boxW = clamp(Math.min(W * 0.56, boxH * 1.12), 360, 680);
+    const boxH = clamp(H * (isCockpit ? 0.78 : 0.70), 260, 600);
+    const boxW = clamp(Math.min(W * 0.56, boxH * 1.12), 300, 680);
     const halfW = boxW * 0.5, halfH = boxH * 0.5;
     const topY = Math.max(26, cy - halfH);
     const botY = Math.min(H - 96, cy + halfH);
@@ -997,6 +1116,125 @@ const HUD = {
     ctx.fillStyle = G;
 
     // 3D Vector Cockpit frame is rendered in true 3D space via GAME.drawCockpit3D()
+
+    // Cloud-Layer Fly-Through: light white edge veil + accelerated streaming fog flakes (~1s surge)
+    if (typeof ATMOS !== 'undefined' && ATMOS.cloudVeil > 0.01 && isFlightCam) {
+      const cv = ATMOS.cloudVeil;
+      const cornerR = Math.hypot(cx, cy);
+      const innerR  = Math.min(W, H) * lerp(0.46, 0.31, cv);
+      const vpX = hasNose ? lerp(cx, clamp(nx, W * 0.34, W * 0.66), 0.20) : cx;
+      const vpY = hasNose ? lerp(cy, clamp(ny, H * 0.34, H * 0.66), 0.20) : cy;
+
+      ctx.save();
+      // 1. Light translucent white mist veil hugging the screen edges & corners (center stays crisp)
+      const veil = ctx.createRadialGradient(cx, cy, innerR, cx, cy, cornerR * 1.05);
+      veil.addColorStop(0.0, 'rgba(232, 244, 255, 0)');
+      veil.addColorStop(0.55, `rgba(226, 240, 252, ${(cv * 0.15).toFixed(3)})`);
+      veil.addColorStop(1.0, `rgba(238, 248, 255, ${(cv * 0.42).toFixed(3)})`);
+      ctx.fillStyle = veil;
+      ctx.fillRect(0, 0, W, H);
+
+      // 2. Soft drifting edge mist clouds around perimeter corners
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * TAU + Math.sin(T * 1.3 + k) * 0.08;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const px = cx + ca * (W * 0.46), py = cy + sa * (H * 0.46);
+        const rad = Math.min(W, H) * (0.24 + (k % 2) * 0.08);
+        const cg = ctx.createRadialGradient(px, py, rad * 0.08, px, py, rad);
+        cg.addColorStop(0, `rgba(240, 248, 255, ${(cv * 0.20).toFixed(3)})`);
+        cg.addColorStop(1, 'rgba(235, 245, 255, 0)');
+        ctx.fillStyle = cg;
+        ctx.beginPath(); ctx.arc(px, py, rad, 0, TAU); ctx.fill();
+      }
+
+      // 3. Accelerated streaming fog flakes / mist wisps whipping outward toward the edges (monotonic phase)
+      const spdK = clamp(p.speed / 30, 0.75, 2.5);
+      const cPhase = GAME.cloudPhase;
+      for (let i = 0; i < CLOUD_WISPS.length; i++) {
+        const w = CLOUD_WISPS[i];
+        const tx = Math.abs(w.ca) > 1e-4 ? ((w.ca > 0 ? W - vpX : vpX) / Math.abs(w.ca)) : 9999;
+        const ty = Math.abs(w.sa) > 1e-4 ? ((w.sa > 0 ? H - vpY : vpY) / Math.abs(w.sa)) : 9999;
+        const edgeD = Math.min(tx, ty);
+        const u = (cPhase * w.spd + w.phase) % 1;
+        const d0 = edgeD * lerp(0.32, 1.06, Math.pow(u, 1.25));
+        const fx0 = vpX + w.ca * d0, fy0 = vpY + w.sa * d0;
+        const env = Math.sin(u * Math.PI) * smoothstep(0.05, 0.42, u);
+        const al = env * cv * w.alpha * (0.28 + 0.26 * w.cornerW);
+        if (al < 0.015) continue;
+
+        const rx = w.size * (0.55 + u * 1.15) * w.stretch * (0.7 + spdK * 0.35);
+        const ry = w.size * (0.26 + u * 0.48);
+        ctx.save();
+        ctx.translate(fx0, fy0);
+        ctx.rotate(Math.atan2(w.sa, w.ca));
+        const fg = ctx.createRadialGradient(0, 0, ry * 0.1, 0, 0, rx);
+        fg.addColorStop(0, `rgba(244, 251, 255, ${(al * 0.85).toFixed(3)})`);
+        fg.addColorStop(0.55, `rgba(228, 242, 255, ${(al * 0.42).toFixed(3)})`);
+        fg.addColorStop(1, 'rgba(228, 242, 255, 0)');
+        ctx.fillStyle = fg;
+        ctx.scale(1, ry / Math.max(1, rx));
+        ctx.beginPath(); ctx.arc(0, 0, rx, 0, TAU); ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // High-Speed Vignette + Corner Radial Speed Lines (> 1500 km/h)
+    if (GAME.hiSpeedK > 0.008 && isFlightCam) {
+      const sk = GAME.hiSpeedK;
+      const vpX = hasNose ? lerp(cx, clamp(nx, W * 0.30, W * 0.70), 0.22) : cx;
+      const vpY = hasNose ? lerp(cy, clamp(ny, H * 0.30, H * 0.70), 0.22) : cy;
+      const cornerR = Math.hypot(cx, cy);
+      const innerR  = Math.min(W, H) * lerp(0.47, 0.34, sk);
+
+      ctx.save();
+      // 1. Subtle darkened aerodynamic corner vignette (keeps center HUD crystal clear)
+      const vig = ctx.createRadialGradient(cx, cy, innerR, cx, cy, cornerR * 1.04);
+      vig.addColorStop(0.0, 'rgba(2, 8, 16, 0)');
+      vig.addColorStop(0.62, `rgba(2, 10, 20, ${(sk * 0.14).toFixed(3)})`);
+      vig.addColorStop(1.0, `rgba(1, 6, 14, ${(sk * 0.46).toFixed(3)})`);
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, W, H);
+
+      // 2. Streaming radial corner velocity lines (> 1500 km/h -> intensifying toward 2300+ km/h; strictly outward monotonic phase)
+      const sPhase = GAME.speedPhase;
+      ctx.lineCap = 'round';
+
+      for (let i = 0; i < SPEED_RAYS.length; i++) {
+        const r = SPEED_RAYS[i];
+        if (sk <= r.thr) continue;
+        const vis = clamp((sk - r.thr) / Math.max(0.15, 1 - r.thr), 0, 1);
+
+        // Distance from vanishing point to exact viewport edge along ray angle
+        const tx = Math.abs(r.ca) > 1e-4 ? ((r.ca > 0 ? W - vpX : vpX) / Math.abs(r.ca)) : 9999;
+        const ty = Math.abs(r.sa) > 1e-4 ? ((r.sa > 0 ? H - vpY : vpY) / Math.abs(r.sa)) : 9999;
+        const edgeD = Math.min(tx, ty);
+
+        const u = (sPhase * r.spd + r.phase) % 1;
+        // Outer head r1 sweeps strictly outward; tail r0 trails behind by len (so braking shortens streaks cleanly without ever reversing!)
+        const minHead = lerp(0.84, 0.66, r.cornerW);
+        const r1 = edgeD * lerp(minHead, 1.06, u);
+        const len = edgeD * (0.09 + sk * 0.17) * r.lenK * (0.72 + 0.55 * r.cornerW);
+        const r0 = Math.max(edgeD * lerp(0.70, 0.46, r.cornerW), r1 - len);
+        if (r1 - r0 < 6) continue;
+
+        const env = Math.sin(u * Math.PI);
+        const alpha = env * (0.14 + vis * 0.48) * (0.45 + 0.55 * r.cornerW);
+        if (alpha < 0.02) continue;
+
+        const x0 = vpX + r.ca * r0, y0 = vpY + r.sa * r0;
+        const x1 = vpX + r.ca * r1, y1 = vpY + r.sa * r1;
+
+        const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+        grad.addColorStop(0, 'rgba(220, 246, 255, 0)');
+        grad.addColorStop(0.55, `rgba(205, 242, 255, ${(alpha * 0.65).toFixed(3)})`);
+        grad.addColorStop(1, `rgba(255, 255, 255, ${alpha.toFixed(3)})`);
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = r.width * (0.85 + sk * 0.55);
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     /* ---- 2. Top Heading Tape ---- */
     {
@@ -1092,13 +1330,17 @@ const HUD = {
 
       const lowSpd = GAME.stalling || GAME.inSpin || kmh < Math.round((GAME.aircraft.stallKmh || 240) * 1.25);
       const boxCol = lowSpd ? WARN : inSoundBarrier ? '#ffffff' : G;
-      const boxGlow = lowSpd ? WARN : inSoundBarrier ? 'rgba(255, 255, 255, 0.85)' : G_GLOW;
-      ctx.lineWidth = 1.5; ctx.strokeStyle = boxCol; ctx.fillStyle = boxCol;      ctx.beginPath(); ctx.moveTo(tapeX + 2, spdY); ctx.lineTo(tapeX + 8, spdY - 9); ctx.lineTo(tapeX + 58, spdY - 9); ctx.lineTo(tapeX + 58, spdY + 9); ctx.lineTo(tapeX + 8, spdY + 9); ctx.closePath(); ctx.stroke();
-      ctx.font = HUD_FONT; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(String(kmh), tapeX + 54, spdY + 0.5);
+      const sBoxH = Math.round(9 * fs), sBoxW = Math.round(58 * fs);
+      ctx.lineWidth = 1.5 * lwK; ctx.strokeStyle = boxCol;
+      ctx.beginPath(); ctx.moveTo(tapeX + 2, spdY); ctx.lineTo(tapeX + 8, spdY - sBoxH); ctx.lineTo(tapeX + sBoxW, spdY - sBoxH); ctx.lineTo(tapeX + sBoxW, spdY + sBoxH); ctx.lineTo(tapeX + 8, spdY + sBoxH); ctx.closePath();
+      if (hc) { ctx.fillStyle = 'rgba(0, 6, 10, 0.82)'; ctx.fill(); }
+      ctx.stroke();
+      ctx.fillStyle = boxCol;
+      ctx.font = HUD_FONT; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(String(kmh), tapeX + sBoxW - 4, spdY + 0.5);
 
       ctx.font = HUD_FONT_SM; ctx.textAlign = 'left';
       ctx.fillStyle = inSoundBarrier ? '#ffffff' : G_DIM;
-      ctx.fillText('КМ/Ч', tapeX + 8, spdY + 18);
+      ctx.fillText('КМ/Ч', tapeX + 8, spdY + sBoxH + Math.round(9 * fs));
 
       const altOff = !!GAME.altEngineOff;
       const effThr = altOff ? 0 : GAME.thrActual * (GAME.thrEffMul != null ? GAME.thrEffMul : 1);
@@ -1106,10 +1348,11 @@ const HUD = {
       const altFail = !altOff && GAME.altStarve > 0.01;
       const thrCol = altOff ? ((Math.floor(T * 6) % 2 === 0) ? WARN : '#ffffff') : GAME.airbrake ? WARN : altFail ? ((Math.floor(T * 8) % 2 === 0 || GAME.altFlameout > 0.25) ? WARN : AMBER) : isAB ? AMBER : G;
       ctx.fillStyle = thrCol;
-      ctx.fillText(altOff ? 'ВЫКЛ 0%' : GAME.airbrake ? `ТОРМ ${thrPct}%` : altFail ? `СБОЙ ${thrPct}%` : isAB ? `ФОРС ${thrPct}%` : `ТЯГА ${thrPct}%`, tapeX + 8, spdY - 17);
+      const thrY = spdY - sBoxH - Math.round(9 * fs);
+      ctx.fillText(altOff ? 'ВЫКЛ 0%' : GAME.airbrake ? `ТОРМ ${thrPct}%` : altFail ? `СБОЙ ${thrPct}%` : isAB ? `ФОРС ${thrPct}%` : `ТЯГА ${thrPct}%`, tapeX + 8, thrY);
 
       // Compact smooth throttle gauge (actual spool fill + MIL detent + white wheel target pip)
-      const tbX = tapeX + 8, tbY = spdY - 29, tbW = 50, tbH = 4;
+      const tbX = tapeX + 8, tbY = thrY - Math.round(12 * fs), tbW = Math.round(50 * fs), tbH = Math.round(4 * fs);
       const actF = altOff ? 0 : clamp((effThr - 0.12) / 1.23, 0, 1);
       const setF = clamp((GAME.thrSetting - 0.12) / 1.23, 0, 1);
       const milX = tbX + ((1.0 - 0.12) / 1.23) * tbW;
@@ -1165,22 +1408,26 @@ const HUD = {
       ctx.restore();
 
       const altCol = GAME.altEngineOff ? WARN : GAME.altStarve > 0.01 ? AMBER : G;
-      ctx.lineWidth = 1.5; ctx.strokeStyle = altCol; ctx.fillStyle = altCol;
-      ctx.beginPath(); ctx.moveTo(tapeX - 2, altY); ctx.lineTo(tapeX - 8, altY - 9); ctx.lineTo(tapeX - 64, altY - 9); ctx.lineTo(tapeX - 64, altY + 9); ctx.lineTo(tapeX - 8, altY + 9); ctx.closePath(); ctx.stroke();
+      const aBoxH = Math.round(9 * fs), aBoxW = Math.round(64 * fs);
+      ctx.lineWidth = 1.5 * lwK; ctx.strokeStyle = altCol;
+      ctx.beginPath(); ctx.moveTo(tapeX - 2, altY); ctx.lineTo(tapeX - 8, altY - aBoxH); ctx.lineTo(tapeX - aBoxW, altY - aBoxH); ctx.lineTo(tapeX - aBoxW, altY + aBoxH); ctx.lineTo(tapeX - 8, altY + aBoxH); ctx.closePath();
+      if (hc) { ctx.fillStyle = 'rgba(0, 6, 10, 0.82)'; ctx.fill(); }
+      ctx.stroke();
+      ctx.fillStyle = altCol;
       ctx.font = HUD_FONT; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(String(altMSL), tapeX - 11, altY + 0.5);
       ctx.fillStyle = G; ctx.strokeStyle = G;
 
       ctx.font = HUD_FONT_SM;
       const vsiInt = Math.round(GAME.vsi);
-      ctx.fillText(`${vsiInt >= 0 ? '+' : ''}${vsiInt} М/С`, tapeX - 8, altY - 17);
+      ctx.fillText(`${vsiInt >= 0 ? '+' : ''}${vsiInt} М/С`, tapeX - 8, altY - aBoxH - Math.round(9 * fs));
 
       const lowAlt = altAGL < 220;
-      ctx.fillStyle = lowAlt ? WARN : G;      ctx.fillText(`РВ ${String(altAGL).padStart(4, ' ')}`, tapeX - 8, altY + 21);
+      ctx.fillStyle = lowAlt ? WARN : G;      ctx.fillText(`РВ ${String(altAGL).padStart(4, ' ')}`, tapeX - 8, altY + aBoxH + Math.round(12 * fs));
       ctx.fillStyle = G;    }
 
     /* ---- 5. Lower-Left Aerodynamic Telemetry Stack ---- */
     {
-      const lx = leftX + 2, ly = cy + boxH * 0.08, lh = 17;
+      const lx = leftX + 2, ly = cy + boxH * 0.08, lh = Math.round(17 * fs);
       ctx.font = HUD_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       const highAoa = Math.abs(GAME.aoa) > 16;
       ctx.fillStyle = GAME.stalling || GAME.inSpin ? WARN : highAoa ? AMBER : G;
@@ -1199,10 +1446,10 @@ const HUD = {
       const hpPct = Math.ceil((GAME.hp / GAME.maxHp) * 100), hpCrit = hpPct <= 30, hpY = ly + lh * 4 + 10;
       ctx.fillStyle = hpCrit ? WARN : G;      ctx.fillText(`КОРПУС ${String(hpPct).padStart(3, ' ')}%`, lx, hpY);
 
-      const barW = 78, barH = 5, barY = hpY + 8;
-      ctx.strokeStyle = hpCrit ? WARN : G_DIM; ctx.lineWidth = 1;
+      const barW = Math.round(78 * fs), barH = Math.round(5 * fs), barY = hpY + Math.round(9 * fs);
+      ctx.strokeStyle = hpCrit ? WARN : G_DIM; ctx.lineWidth = Math.max(1, lwK * 0.9);
       ctx.strokeRect(lx, barY, barW, barH);
-      ctx.fillRect(lx + 1, barY + 1, Math.max(0, (barW - 2) * clamp(GAME.hp / GAME.maxHp, 0, 1)), barH - 2);
+      ctx.fillRect(lx + 1, barY + 1, Math.max(0, (barW - 2) * clamp(GAME.hp / GAME.maxHp, 0, 1)), Math.max(1, barH - 2));
 
       // Localized Subsystem Damage indicators (WNG / ENG / HUD)
       const sd = GAME.sysDmg;
@@ -1211,16 +1458,18 @@ const HUD = {
       if (sd.engine > 0.05) dmgTags.push(['ДВИГ', sd.engine]);
       if (sd.hud    > 0.05) dmgTags.push(['ИЛС', sd.hud]);
       if (dmgTags.length) {
-        const sy = barY + 15;
-        ctx.font = '700 10px "Bahnschrift", Consolas, monospace';
+        const tagH = Math.round(12 * fs);
+        const sy = barY + barH + Math.round(10 * fs);
+        ctx.font = `700 ${Math.round(10 * fs)}px "Bahnschrift", Consolas, monospace`;
         let sx = lx;
         const blink = (Math.floor(T * 5) % 2) === 0;
         for (const [tag, sev] of dmgTags) {
           const crit = sev >= 0.60;
           const col = crit ? (blink ? WARN : '#ffffff') : AMBER;
-          ctx.fillStyle = col; ctx.strokeStyle = col;          const tw = tag.length * 6.5 + 8;
+          ctx.fillStyle = col; ctx.strokeStyle = col;
+          const tw = Math.round(tag.length * 6.5 * fs + 8);
           ctx.lineWidth = 1;
-          ctx.strokeRect(sx, sy - 6, tw, 12);
+          ctx.strokeRect(sx, sy - tagH * 0.5, tw, tagH);
           ctx.fillText(tag, sx + 4, sy + 0.5);
           sx += tw + 5;
         }
@@ -1229,7 +1478,7 @@ const HUD = {
 
     /* ---- 6. Lower-Right Mode, Lock/CCIP Status, Flares, Target & Clock ---- */
     {
-      const rx = rightX - 2, ry = cy + boxH * 0.08, lh = 17;
+      const rx = rightX - 2, ry = cy + boxH * 0.08, lh = Math.round(17 * fs);
       ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
 
       ctx.font = HUD_FONT;
@@ -1245,9 +1494,9 @@ const HUD = {
 
       ctx.font = HUD_FONT_SM;
       if (activeW && activeW.guided) {
-        const bw = 82, bx = rx - bw, by = ry + lh - 3;
-        ctx.strokeStyle = GAME.locked ? WARN : G_SOFT; ctx.lineWidth = 1; ctx.strokeRect(bx, by, bw, 6);
-        ctx.fillStyle = GAME.locked ? WARN : AMBER; ctx.fillRect(bx + 1, by + 1, (bw - 2) * clamp(GAME.lockProgress, 0, 1), 4);
+        const bw = Math.round(82 * fs), bh = Math.round(6 * fs), bx = rx - bw, by = ry + lh - Math.round(bh * 0.5);
+        ctx.strokeStyle = GAME.locked ? WARN : G_SOFT; ctx.lineWidth = 1; ctx.strokeRect(bx, by, bw, bh);
+        ctx.fillStyle = GAME.locked ? WARN : AMBER; ctx.fillRect(bx + 1, by + 1, (bw - 2) * clamp(GAME.lockProgress, 0, 1), Math.max(1, bh - 2));
       } else if (activeW && activeW.cat === 'bomb') {
         ctx.fillStyle = AMBER;        ctx.fillText(`РАДИУС ${activeW.radius} М`, rx, ry + lh);
       } else {
@@ -1342,7 +1591,7 @@ const HUD = {
 
       const sightR = isCockpit ? 26 : 21;
       ctx.save(); ctx.translate(nx, ny);
-      ctx.strokeStyle = G; ctx.lineWidth = isCockpit ? 2.2 : 1.8;
+      ctx.strokeStyle = G; ctx.lineWidth = (isCockpit ? 2.2 : 1.8) * lwK;
       ctx.beginPath(); ctx.arc(0, 0, sightR, 0, TAU); ctx.stroke();
 
       if (t && tDist < 420) {
@@ -1417,7 +1666,7 @@ const HUD = {
       if (onScr) {
         const seeking = !GAME.locked && GAME.lockProgress > 0.02;
         const col = GAME.locked ? WARN : seeking ? AMBER : G;
-        ctx.save(); ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.7;
+        ctx.save(); ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.7 * lwK;
 
         const bs = 18, c = 7;
         ctx.save(); ctx.translate(sx, sy);
@@ -1471,31 +1720,74 @@ const HUD = {
       }
     }
 
-    // Screen-space Sonic Boom shockwave ring & radial Mach flash when piercing Mach 1.0
-    if (GAME.sonicPulse > 0.01) {
+    // Screen-space Sonic Boom shockwave ring + RGB Chromatic Aberration impulse when piercing Mach 1.0
+    if (GAME.sonicPulse > 0.01 || GAME.chromaPulse > 0.01) {
       const sp = GAME.sonicPulse;
-      const u = 1 - sp;
-      const maxDim = Math.hypot(W, H) * 0.55;
-      const rRing = lerp(42, maxDim, 1 - Math.pow(1 - u, 2.4));
-      const rInner = rRing * 0.76;
+      const cp = GAME.chromaPulse;
       ctx.save();
-      ctx.strokeStyle = `rgba(225, 248, 255, ${(sp * 0.72).toFixed(3)})`;
-      ctx.lineWidth = 1.5 + sp * 3.5;
-      ctx.beginPath(); ctx.arc(cx, cy, rRing, 0, TAU); ctx.stroke();
+      if (sp > 0.01) {
+        const u = 1 - sp;
+        const maxDim = Math.hypot(W, H) * 0.55;
+        const rRing = lerp(42, maxDim, 1 - Math.pow(1 - u, 2.4));
+        const rInner = rRing * 0.76;
+        const rgbSplit = cp > 0.01 ? (3.5 + cp * 13.0) : 0;
 
-      ctx.strokeStyle = `rgba(255, 255, 255, ${(sp * 0.40).toFixed(3)})`;
-      ctx.lineWidth = 1.0 + sp * 1.4;
-      ctx.beginPath(); ctx.arc(cx, cy, rInner, 0, TAU); ctx.stroke();
+        if (rgbSplit > 0.2) {
+          ctx.globalCompositeOperation = 'lighter';
+          // Outer Red-shifted chromatic shockwave fringe
+          ctx.strokeStyle = `rgba(255, 62, 92, ${(cp * 0.68).toFixed(3)})`;
+          ctx.lineWidth = 1.6 + cp * 2.8;
+          ctx.beginPath(); ctx.arc(cx - rgbSplit * 0.45, cy, rRing + rgbSplit, 0, TAU); ctx.stroke();
+          // Inner Cyan/Blue-shifted chromatic shockwave fringe
+          ctx.strokeStyle = `rgba(56, 214, 255, ${(cp * 0.72).toFixed(3)})`;
+          ctx.lineWidth = 1.6 + cp * 2.8;
+          ctx.beginPath(); ctx.arc(cx + rgbSplit * 0.45, cy, Math.max(12, rRing - rgbSplit), 0, TAU); ctx.stroke();
+          ctx.globalCompositeOperation = 'source-over';
+        }
 
-      // Peripheral Mach compression rays around the ring
-      const rays = 16;
-      for (let k = 0; k < rays; k++) {
-        const a = (k / rays) * TAU;
-        const ca = Math.cos(a), sa = Math.sin(a);
-        ctx.beginPath();
-        ctx.moveTo(cx + ca * rInner, cy + sa * rInner);
-        ctx.lineTo(cx + ca * (rRing + 28 * sp), cy + sa * (rRing + 28 * sp));
-        ctx.stroke();
+        ctx.strokeStyle = `rgba(225, 248, 255, ${(sp * 0.74).toFixed(3)})`;
+        ctx.lineWidth = 1.5 + sp * 3.5;
+        ctx.beginPath(); ctx.arc(cx, cy, rRing, 0, TAU); ctx.stroke();
+
+        ctx.strokeStyle = `rgba(255, 255, 255, ${(sp * 0.40).toFixed(3)})`;
+        ctx.lineWidth = 1.0 + sp * 1.4;
+        ctx.beginPath(); ctx.arc(cx, cy, rInner, 0, TAU); ctx.stroke();
+
+        // Peripheral Mach compression rays around the ring
+        const rays = 16;
+        for (let k = 0; k < rays; k++) {
+          const a = (k / rays) * TAU;
+          const ca = Math.cos(a), sa = Math.sin(a);
+          ctx.beginPath();
+          ctx.moveTo(cx + ca * rInner, cy + sa * rInner);
+          ctx.lineTo(cx + ca * (rRing + 28 * sp), cy + sa * (rRing + 28 * sp));
+          ctx.stroke();
+        }
+      }
+
+      // Brief peripheral Red/Cyan corner burst streaks during Mach 1.0 chromatic aberration spike
+      if (cp > 0.02) {
+        const cEnv = cp * cp;
+        const cornerD = Math.hypot(cx, cy);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+        for (let i = 0; i < 24; i++) {
+          const r = SPEED_RAYS[(i * 2 + 1) % SPEED_RAYS.length];
+          const r0 = cornerD * (0.58 + (i % 3) * 0.07);
+          const r1 = cornerD * 1.02;
+          const shift = 4.5 * cp;
+          ctx.lineWidth = 1.3 + cp * 1.1;
+          ctx.strokeStyle = `rgba(255, 58, 88, ${(cEnv * 0.44).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.moveTo(cx + r.ca * r0 - shift, cy + r.sa * r0);
+          ctx.lineTo(cx + r.ca * r1 - shift * 1.5, cy + r.sa * r1);
+          ctx.stroke();
+          ctx.strokeStyle = `rgba(52, 224, 255, ${(cEnv * 0.46).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.moveTo(cx + r.ca * r0 + shift, cy + r.sa * r0);
+          ctx.lineTo(cx + r.ca * r1 + shift * 1.5, cy + r.sa * r1);
+          ctx.stroke();
+        }
       }
       ctx.restore();
     }
@@ -1575,15 +1867,18 @@ const HUD = {
 
         if (GAME.thrActual > 1.04 && !GAME.altEngineOff) {
           const abLen = 10 + Math.sin(T * 42) * 3.5;
-          ctx.strokeStyle = AMBER; ctx.lineWidth = 1.6;
           const tailY = jcy + 27;
-          if (ac.engines === 1) {
-            ctx.beginPath(); ctx.moveTo(jcx - 4, tailY); ctx.lineTo(jcx, tailY + abLen); ctx.lineTo(jcx + 4, tailY); ctx.stroke();
-          } else {
-            for (const sx of [-6, 6]) {
-              ctx.beginPath(); ctx.moveTo(jcx + sx - 3, tailY); ctx.lineTo(jcx + sx, tailY + abLen); ctx.lineTo(jcx + sx + 3, tailY); ctx.stroke();
+          const drawNoz = (sx, halfW, isDmg) => {
+            let l = abLen, col = AMBER;
+            if (isDmg && sd.engine > 0.05) {
+              if (GAME.engCough > 0.12) { l *= clamp(1 - GAME.engCough * 0.78, 0.15, 1); col = WARN; }
+              else if (GAME.engBackfire > 0.12) { l *= 1.15 + GAME.engBackfire * 0.55; col = WARN; }
             }
-          }
+            ctx.strokeStyle = col; ctx.lineWidth = 1.6;
+            ctx.beginPath(); ctx.moveTo(jcx + sx - halfW, tailY); ctx.lineTo(jcx + sx, tailY + l); ctx.lineTo(jcx + sx + halfW, tailY); ctx.stroke();
+          };
+          if (ac.engines === 1) drawNoz(0, 4, true);
+          else { drawNoz(-6, 3, false); drawNoz(6, 3, true); }
         }
 
         const hps = ac.hardpoints || [], lArr = GAME.loadout;
@@ -2180,8 +2475,9 @@ const HUD = {
       this.refreshRadarTerrain(p, sinH, cosH, range);
     }
 
+    const rSc = this.hPR * (this.uiScale || 1) * (this.radarScale || 1);
     ctx.save();
-    ctx.setTransform(this.hPR, 0, 0, this.hPR, 0, 0);
+    ctx.setTransform(rSc, 0, 0, rSc, 0, 0);
     ctx.clearRect(0, 0, S, S);
     ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.clip();
     ctx.drawImage(this.rMap, cx - R, cy - R, R * 2, R * 2);
