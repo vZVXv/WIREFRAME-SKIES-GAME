@@ -377,7 +377,7 @@
             </button>
             <button class="cfg-gfx-card" id="cfgGfxHigh">
               <div class="cgc-top"><strong>ВЫСОКИЕ</strong><span>РЕКОМЕНДУЕТСЯ</span></div>
-              <p>2-слойная анимированная вода с волнами и высокой чёткостью линий (DPR ≤ 1.5).</p>
+              <p>Анимированная вода с 3D-волнами, рябью и высокой чёткостью линий (DPR ≤ 1.5).</p>
             </button>
           </div>
 

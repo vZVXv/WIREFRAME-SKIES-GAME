@@ -63,6 +63,11 @@ Object.assign(HUD, {
           <button class="hud-btn h-arrow" id="hNextAc" title="Следующий (→)">►</button>
         </div>
 
+        <div class="h-mode-bar" id="hModeBar">
+          <button class="h-mode-btn active" data-hmode="weap" id="hModeWeap">⚔ ВООРУЖЕНИЕ · 3/3</button>
+          <button class="h-mode-btn is-tuning" data-hmode="tuning" id="hModeTuning">⚙ ТЮНИНГ БОРТА · 0/3</button>
+        </div>
+
         <div class="h-stage" id="hStage">
           <canvas class="h-3d-canvas" id="h3dCanvas"></canvas>
           <div class="h-stage-slots" id="hStageSlots"></div>
@@ -93,18 +98,28 @@ Object.assign(HUD, {
           <div class="h-spec-bars" id="hAcBars"></div>
         </div>
 
-        <div class="ctrl-sec hangar-bay-head">
-          <span id="hangarBayTitle">ВЫБОР ВООРУЖЕНИЯ ДЛЯ СЛОТА [1]</span>
-          <button class="hud-btn hangar-def-btn" id="hangarDefLoad">↺ СТАНДАРТ. ПОДВЕСКА</button>
+        <div id="hWeapSection">
+          <div class="ctrl-sec hangar-bay-head">
+            <span id="hangarBayTitle">ВЫБОР ВООРУЖЕНИЯ ДЛЯ СЛОТА [1]</span>
+            <div class="h-bay-btns">
+              <button class="hud-btn hangar-def-btn hangar-clear-btn" id="hangarSlotClear">✕ СНЯТЬ СЛОТ</button>
+              <button class="hud-btn hangar-def-btn hangar-clear-btn" id="hangarWeapClearAll">✕ СНЯТЬ ВСЁ</button>
+              <button class="hud-btn hangar-def-btn" id="hangarDefLoad">↺ СТАНДАРТ</button>
+            </div>
+          </div>
+          <div class="hangar-spw-grid" id="hWeapGrid"></div>
         </div>
-        <div class="hangar-spw-grid" id="hWeapGrid"></div>
 
-        <div class="ctrl-sec hangar-bay-head">
-          <span id="hangarModTitle">⚙ ПАССИВНЫЙ ТЮНИНГ БОРТА · 3 ЯЧЕЙКИ МОДИФИКАЦИЙ</span>
-          <button class="hud-btn hangar-def-btn" id="hangarModClear">✕ ОЧИСТИТЬ ЯЧЕЙКУ</button>
+        <div id="hModSection" style="display:none">
+          <div class="ctrl-sec hangar-bay-head">
+            <span id="hangarModTitle">⚙ ПАССИВНЫЙ ТЮНИНГ БОРТА · ЯЧЕЙКА [I] ИЗ 3</span>
+            <div class="h-bay-btns">
+              <button class="hud-btn hangar-def-btn hangar-clear-btn" id="hangarModClear">✕ ОЧИСТИТЬ ЯЧЕЙКУ</button>
+              <button class="hud-btn hangar-def-btn hangar-clear-btn" id="hangarModClearAll">✕ СНЯТЬ ВСЁ</button>
+            </div>
+          </div>
+          <div class="hangar-spw-grid h-mod-grid" id="hModGrid"></div>
         </div>
-        <div class="h-tuning-slots" id="hTuningSlots"></div>
-        <div class="hangar-spw-grid h-mod-grid" id="hModGrid"></div>
       </div>
     `;
     document.body.appendChild(modal);
@@ -112,26 +127,60 @@ Object.assign(HUD, {
     this.hangar = {
       modal, back: q('hangarBtnBack'), treeBtn: q('hangarBtnTree'), prev: q('hPrevAc'), next: q('hNextAc'),
       tabs: Array.from(modal.querySelectorAll('.h-tab')),
+      modeBar: q('hModeBar'), modeWeap: q('hModeWeap'), modeTuning: q('hModeTuning'),
       stage: q('hStage'), canvas3d: q('h3dCanvas'), stageSlots: q('hStageSlots'),
       bar3d: q('h3dBar'), zoom3d: q('h3dZoom'), autoBtn: q('h3dAuto'),
       viewBtns: Array.from(modal.querySelectorAll('[data-hview]')),
       lockBar: q('hLockBar'), testToast: q('hTestToast'),
       acName: q('hAcName'), acMeta: q('hAcMeta'), acDesc: q('hAcDesc'), acBars: q('hAcBars'),
-      bayTitle: q('hangarBayTitle'), defLoad: q('hangarDefLoad'), weapGrid: q('hWeapGrid'),
-      modTitle: q('hangarModTitle'), modClear: q('hangarModClear'), tuningSlots: q('hTuningSlots'), modGrid: q('hModGrid')
+      weapSec: q('hWeapSection'), bayTitle: q('hangarBayTitle'),
+      slotClear: q('hangarSlotClear'), weapClearAll: q('hangarWeapClearAll'), defLoad: q('hangarDefLoad'), weapGrid: q('hWeapGrid'),
+      modSec: q('hModSection'), modTitle: q('hangarModTitle'),
+      modClear: q('hangarModClear'), modClearAll: q('hangarModClearAll'), modGrid: q('hModGrid')
+    };
+
+    const getCurHangarAc = () => {
+      const viewId = (this.hangarViewId && AIRCRAFT_BY_ID[this.hangarViewId]) ? this.hangarViewId : GAME.aircraft.id;
+      return AIRCRAFT_BY_ID[viewId] || GAME.aircraft;
     };
 
     for (const btn of this.hangar.tabs) {
       btn.onclick = () => { SFX.click(); this.selectHangarAircraft(btn.dataset.ac); };
     }
+    this.hangar.modeWeap.onclick = () => {
+      if (this.hangarMode === 'weap') return;
+      SFX.click(); this.hangarMode = 'weap'; this.syncHangarUI();
+    };
+    this.hangar.modeTuning.onclick = () => {
+      if (this.hangarMode === 'tuning') return;
+      SFX.click(); this.hangarMode = 'tuning'; this.syncHangarUI();
+    };
     this.hangar.prev.onclick = () => { SFX.click(); this.stepAircraft(-1); };
     this.hangar.next.onclick = () => { SFX.click(); this.stepAircraft(1); };
-    this.hangar.defLoad.onclick = () => { SFX.click(); GAME.resetDefaultLoadout(); };
+    this.hangar.slotClear.onclick = () => {
+      SFX.click();
+      const ac = getCurHangarAc();
+      if (PROGRESSION.isAcUnlocked(ac.id)) GAME.setSlotWeapon(this.hangarSlot, null, ac);
+    };
+    this.hangar.weapClearAll.onclick = () => {
+      SFX.click();
+      const ac = getCurHangarAc();
+      if (PROGRESSION.isAcUnlocked(ac.id)) GAME.clearAllWeapons(ac);
+    };
+    this.hangar.defLoad.onclick = () => {
+      SFX.click();
+      const ac = getCurHangarAc();
+      if (PROGRESSION.isAcUnlocked(ac.id)) GAME.resetDefaultLoadout(ac);
+    };
     this.hangar.modClear.onclick = () => {
       SFX.click();
-      const viewId = (this.hangarViewId && AIRCRAFT_BY_ID[this.hangarViewId]) ? this.hangarViewId : GAME.aircraft.id;
-      const ac = AIRCRAFT_BY_ID[viewId] || GAME.aircraft;
+      const ac = getCurHangarAc();
       if (PROGRESSION.isAcUnlocked(ac.id)) GAME.setTuningSlot(this.hangarModSlot, null, ac);
+    };
+    this.hangar.modClearAll.onclick = () => {
+      SFX.click();
+      const ac = getCurHangarAc();
+      if (PROGRESSION.isAcUnlocked(ac.id)) GAME.clearAllTuning(ac);
     };
     this.hangar.treeBtn.onclick = () => { SFX.click(); this.openTechTree(); };
     this.hangar.back.onclick = () => { SFX.click(); this.closeHangar(); };
@@ -153,7 +202,7 @@ Object.assign(HUD, {
       lastX: 0, lastY: 0, downX: 0, downY: 0,
       hoverSlot: -1, canvasHover: -1,
       raf: 0, lastMs: 0,
-      ac: null, loadout: [], unlocked: true, revealed: true,
+      ac: null, loadout: [], tuning: [null, null, null], mode: 'weap', unlocked: true, revealed: true,
       slotPts: [],
       colTmp: new THREE.Color()
     };
@@ -267,7 +316,8 @@ Object.assign(HUD, {
         const hit = pickPylon(v.x, v.y);
         if (hit >= 0) {
           SFX.click();
-          this.hangarSlot = hit;
+          if (h3.mode === 'tuning') this.hangarModSlot = hit;
+          else this.hangarSlot = hit;
           this.syncHangarUI();
         }
       }
@@ -364,14 +414,17 @@ Object.assign(HUD, {
     this._testToastTimer = setTimeout(() => { for (const el of els) el.classList.remove('on'); }, 3600);
   },
 
-  renderHangarBlueprint(ac, loadout, acUnlocked, acRevealed) {
+  renderHangarBlueprint(ac, loadout, tuningArr, acUnlocked, acRevealed) {
     const slotsEl = this.hangar.stageSlots;
     const h3 = this.hangar3d;
     if (!slotsEl) return;
 
+    const mode = this.hangarMode === 'tuning' ? 'tuning' : 'weap';
     if (h3) {
       h3.ac = ac;
       h3.loadout = loadout ? loadout.slice() : [];
+      h3.tuning = tuningArr ? tuningArr.slice() : [null, null, null];
+      h3.mode = mode;
       h3.unlocked = !!acUnlocked;
       h3.revealed = !!acRevealed;
       h3.hoverSlot = -1;
@@ -410,34 +463,65 @@ Object.assign(HUD, {
       bc: { ax: 360, ay: 286, side: 'bottom' }
     };
 
-    const hps = ac.hardpoints || [];
     let slotsHtml = '';
 
-    for (let i = 0; i < ac.slots; i++) {
-      const hp = hps[i] || { m: [0, -0.3], pos: 'bc', name: `ПИЛОН ${i + 1}` };
-      const anc = ANCHORS[hp.pos] || ANCHORS.bc;
-      const isAct = i === this.hangarSlot;
-      const wid = loadout[i];
-      const w = wid ? (WEAPON_BY_ID[wid] || null) : null;
-      const isBomb = !!(w && w.cat === 'bomb');
+    if (mode === 'tuning') {
+      const roman = ['I', 'II', 'III'];
+      const tPos = ['ml', 'mr', 'bc'];
+      const defZones = ['ПЛАНЕР', 'ДВИГАТЕЛЬ', 'АВИОНИКА'];
+      const catZones = { def: 'ПЛАНЕР', eng: 'ДВИГАТЕЛЬ', wpn: 'АВИОНИКА' };
+      const tArr = tuningArr || [null, null, null];
+      for (let i = 0; i < 3; i++) {
+        const anc = ANCHORS[tPos[i]];
+        const mid = tArr[i];
+        const mod = mid ? (TUNING_BY_ID[mid] || null) : null;
+        const isAct = i === this.hangarModSlot;
+        const leftPct = (anc.ax / W * 100).toFixed(3);
+        const topPct  = (anc.ay / H * 100).toFixed(3);
+        const sideCls = anc.side === 'left' ? 'side-l' : anc.side === 'right' ? 'side-r' : 'side-b';
+        const zoneLbl = mod ? (catZones[mod.cat] || defZones[i]) : defZones[i];
+        slotsHtml += `
+          <button class="h-bp-slot is-tuning ${sideCls}${isAct ? ' active' : ''}${!mod ? ' is-empty' : ''}${acUnlocked ? '' : ' preview-lock'}" data-slot="${i}" style="left:${leftPct}%;top:${topPct}%">
+            <div class="hbs-top">
+              <span class="hbs-num">[${roman[i]}]</span>
+              <span class="hbs-pos">${zoneLbl}</span>
+              <span class="hbs-trig">${mod ? mod.short : '---'}</span>
+            </div>
+            <div class="hbs-body">
+              ${modIconSVG(mod ? mod.icon : 'empty')}
+              <strong>${mod ? mod.name : 'ПУСТО'}</strong>
+            </div>
+          </button>
+        `;
+      }
+    } else {
+      const hps = ac.hardpoints || [];
+      for (let i = 0; i < ac.slots; i++) {
+        const hp = hps[i] || { m: [0, -0.3], pos: 'bc', name: `ПИЛОН ${i + 1}` };
+        const anc = ANCHORS[hp.pos] || ANCHORS.bc;
+        const isAct = i === this.hangarSlot;
+        const wid = loadout[i];
+        const w = wid ? (WEAPON_BY_ID[wid] || null) : null;
+        const isBomb = !!(w && w.cat === 'bomb');
 
-      const leftPct = (anc.ax / W * 100).toFixed(3);
-      const topPct  = (anc.ay / H * 100).toFixed(3);
-      const sideCls = anc.side === 'left' ? 'side-l' : anc.side === 'right' ? 'side-r' : 'side-b';
-      const triggerLbl = !w ? '---' : isBomb ? 'ПРОБЕЛ' : 'ПКМ';
-      slotsHtml += `
-        <button class="h-bp-slot ${sideCls}${isAct ? ' active' : ''}${isBomb ? ' bomb' : ''}${!w ? ' is-empty' : ''}${acUnlocked ? '' : ' preview-lock'}" data-slot="${i}" style="left:${leftPct}%;top:${topPct}%">
-          <div class="hbs-top">
-            <span class="hbs-num">[${i + 1}]</span>
-            <span class="hbs-pos">${hp.name}</span>
-            <span class="hbs-trig">${triggerLbl}</span>
-          </div>
-          <div class="hbs-body">
-            ${weaponIconSVG(w ? w.icon : 'empty')}
-            <strong>${w ? w.name : 'ПУСТО'}</strong>
-          </div>
-        </button>
-      `;
+        const leftPct = (anc.ax / W * 100).toFixed(3);
+        const topPct  = (anc.ay / H * 100).toFixed(3);
+        const sideCls = anc.side === 'left' ? 'side-l' : anc.side === 'right' ? 'side-r' : 'side-b';
+        const triggerLbl = !w ? '---' : isBomb ? 'ПРОБЕЛ' : 'ПКМ';
+        slotsHtml += `
+          <button class="h-bp-slot ${sideCls}${isAct ? ' active' : ''}${isBomb ? ' bomb' : ''}${!w ? ' is-empty' : ''}${acUnlocked ? '' : ' preview-lock'}" data-slot="${i}" style="left:${leftPct}%;top:${topPct}%">
+            <div class="hbs-top">
+              <span class="hbs-num">[${i + 1}]</span>
+              <span class="hbs-pos">${hp.name}</span>
+              <span class="hbs-trig">${triggerLbl}</span>
+            </div>
+            <div class="hbs-body">
+              ${weaponIconSVG(w ? w.icon : 'empty')}
+              <strong>${w ? w.name : 'ПУСТО'}</strong>
+            </div>
+          </button>
+        `;
+      }
     }
 
     // Full-stage prominent padlock watermark when viewing a revealed-but-locked aircraft
@@ -462,7 +546,12 @@ Object.assign(HUD, {
 
     for (const btn of slotsEl.querySelectorAll('.h-bp-slot')) {
       const idx = +btn.dataset.slot;
-      btn.onclick = () => { SFX.click(); this.hangarSlot = idx; this.syncHangarUI(); };
+      btn.onclick = () => {
+        SFX.click();
+        if (mode === 'tuning') this.hangarModSlot = idx;
+        else this.hangarSlot = idx;
+        this.syncHangarUI();
+      };
       btn.onmouseenter = () => this.setHangHover(idx);
       btn.onmouseleave = () => this.setHangHover(-1);
     }
@@ -655,8 +744,9 @@ Object.assign(HUD, {
     };
 
     const hps = ac.hardpoints || [];
+    const isTuningMode = h3.mode === 'tuning';
     const hovIdx = h3.hoverSlot >= 0 ? h3.hoverSlot : h3.canvasHover;
-    const actIdx = this.hangarSlot;
+    const actIdx = isTuningMode ? this.hangarModSlot : this.hangarSlot;
     const hasStoreGlyphs = typeof STORE_GLYPHS !== 'undefined';
     const hasStoreColor = typeof storeColor === 'function';
     const colorToCss = (c, al) => `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${al.toFixed(3)})`;
@@ -675,11 +765,13 @@ Object.assign(HUD, {
     // Draw inactive pylons first, then hovered, then active on top so highlights never get buried
     const order = [];
     for (let i = 0; i < ac.slots; i++) order.push(i);
-    order.sort((a, b) => {
-      const ra = a === actIdx ? 2 : a === hovIdx ? 1 : 0;
-      const rb = b === actIdx ? 2 : b === hovIdx ? 1 : 0;
-      return ra - rb;
-    });
+    if (!isTuningMode) {
+      order.sort((a, b) => {
+        const ra = a === actIdx ? 2 : a === hovIdx ? 1 : 0;
+        const rb = b === actIdx ? 2 : b === hovIdx ? 1 : 0;
+        return ra - rb;
+      });
+    }
 
     for (const i of order) {
       const hp = hps[i] || { m: [0, -0.3], pos: 'bc', name: `ПИЛОН ${i + 1}` };
@@ -687,9 +779,10 @@ Object.assign(HUD, {
       const wid = h3.loadout[i];
       const w = wid ? (WEAPON_BY_ID[wid] || null) : null;
       const isBomb = !!(w && w.cat === 'bomb');
-      const isAct = i === actIdx;
-      const isHov = i === hovIdx;
+      const isAct = !isTuningMode && i === actIdx;
+      const isHov = !isTuningMode && i === hovIdx;
       const isHi = isAct || isHov;
+      const storeDim = isTuningMode ? 0.52 : 1.0;
 
       const isBay = !!(hp.name && hp.name.includes('ОТСЕК'));
       const isCenter = !isBay && Math.abs(hp.m[0]) < 0.08;
@@ -700,7 +793,7 @@ Object.assign(HUD, {
       const stScale = isBay ? 0.78 : 0.98;
 
       const pMount = proj(mx, storeY, mz);
-      h3.slotPts[i] = pMount;
+      if (!isTuningMode) h3.slotPts[i] = pMount;
 
       const hiCol = isBomb ? amberHex : (isAct ? '#ffffff' : hudHex);
 
@@ -748,7 +841,7 @@ Object.assign(HUD, {
           storeColor(wid, h3.colTmp);
           if (isAct) h3.colTmp.lerp(PAL.white, 0.35 + pulse * 0.20);
           else if (isHov) h3.colTmp.lerp(PAL.white, 0.25);
-          stCss = colorToCss(h3.colTmp, (isHi ? 1.0 : 0.84) * dimMul);
+          stCss = colorToCss(h3.colTmp, (isHi ? 1.0 : 0.84) * dimMul * storeDim);
         }
         ctx.strokeStyle = stCss;
         ctx.lineWidth = isAct ? 2.2 : isHov ? 1.85 : 1.3;
@@ -793,47 +886,159 @@ Object.assign(HUD, {
         }
       }
 
-      // 3d. Dynamic broken leader line from projected 3D pylon -> anchored slot box
-      const ax = anc.ax, ay = anc.ay;
-      const pmx = pMount.x, pmy = pMount.y;
-      let pts;
-      if (anc.side === 'left') {
-        const elbowX = Math.min(pmx - 16, Math.max(ax + 16, lerp(ax, pmx, 0.42)));
-        pts = [[pmx, pmy], [elbowX, ay], [ax, ay]];
-      } else if (anc.side === 'right') {
-        const elbowX = Math.max(pmx + 16, Math.min(ax - 16, lerp(ax, pmx, 0.42)));
-        pts = [[pmx, pmy], [elbowX, ay], [ax, ay]];
-      } else {
-        const midY = Math.max(pmy + 18, ay - 22);
-        pts = [[pmx, pmy], [pmx, midY], [ax, midY], [ax, ay]];
-      }
+      // 3d. Dynamic broken leader line from projected 3D pylon -> anchored slot box (Weapons mode only)
+      if (!isTuningMode) {
+        const ax = anc.ax, ay = anc.ay;
+        const pmx = pMount.x, pmy = pMount.y;
+        let pts;
+        if (anc.side === 'left') {
+          const elbowX = Math.min(pmx - 16, Math.max(ax + 16, lerp(ax, pmx, 0.42)));
+          pts = [[pmx, pmy], [elbowX, ay], [ax, ay]];
+        } else if (anc.side === 'right') {
+          const elbowX = Math.max(pmx + 16, Math.min(ax - 16, lerp(ax, pmx, 0.42)));
+          pts = [[pmx, pmy], [elbowX, ay], [ax, ay]];
+        } else {
+          const midY = Math.max(pmy + 18, ay - 22);
+          pts = [[pmx, pmy], [pmx, midY], [ax, midY], [ax, ay]];
+        }
 
-      const drawPoly = () => {
-        ctx.beginPath();
-        ctx.moveTo(pts[0][0], pts[0][1]);
-        for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]);
-        ctx.stroke();
-      };
+        const drawPoly = () => {
+          ctx.beginPath();
+          ctx.moveTo(pts[0][0], pts[0][1]);
+          for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]);
+          ctx.stroke();
+        };
 
-      if (isHi) {
-        ctx.strokeStyle = isBomb ? 'rgba(255,230,160,0.28)' : rgbaHud(0.24);
-        ctx.lineWidth = 5;
+        if (isHi) {
+          ctx.strokeStyle = isBomb ? 'rgba(255,230,160,0.28)' : rgbaHud(0.24);
+          ctx.lineWidth = 5;
+          drawPoly();
+        }
+        ctx.strokeStyle = isHi ? (isBomb ? amberHex : hudHex) : rgbaHud(0.42 * dimMul);
+        ctx.lineWidth = isHi ? 2.0 : 1.2;
         drawPoly();
-      }
-      ctx.strokeStyle = isHi ? (isBomb ? amberHex : hudHex) : rgbaHud(0.42 * dimMul);
-      ctx.lineWidth = isHi ? 2.0 : 1.2;
-      drawPoly();
 
-      // Mount point dot + slot terminal dot
-      ctx.fillStyle = isAct ? (isBomb ? amberHex : '#ffffff') : rgbaHud(0.85 * dimMul);
-      ctx.beginPath(); ctx.arc(pmx, pmy, isAct ? 3.2 : 2.3, 0, TAU); ctx.fill();
-      ctx.beginPath(); ctx.arc(ax, ay, 2.6, 0, TAU); ctx.fill();
+        // Mount point dot + slot terminal dot
+        ctx.fillStyle = isAct ? (isBomb ? amberHex : '#ffffff') : rgbaHud(0.85 * dimMul);
+        ctx.beginPath(); ctx.arc(pmx, pmy, isAct ? 3.2 : 2.3, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.arc(ax, ay, 2.6, 0, TAU); ctx.fill();
+      }
       ctx.restore();
+    }
+
+    // 3e. Tuning Mode: 3D Internal Subsystem Nodes (Airframe / Engine / Avionics) + Live Leader Lines to 3 Tuning Cells!
+    if (isTuningMode) {
+      const tArr = h3.tuning || [null, null, null];
+      const tPos = ['ml', 'mr', 'bc'];
+      const defCoords = [
+        [0, 0.14, 0.22],             // Cell I: Airframe / Hull core
+        [0, nY, nZ * 0.86],          // Cell II: Engine / Exhaust / Aft actuators
+        [0, 0.06, 1.15]              // Cell III: Nose Avionics / Radar / Gun
+      ];
+      const catCoords = {
+        def: [0, 0.14, 0.24],
+        eng: [0, nY, nZ * 0.86],
+        wpn: [0, 0.06, 1.15]
+      };
+      const tOrder = [0, 1, 2].sort((a, b) => {
+        const ra = a === actIdx ? 2 : a === hovIdx ? 1 : 0;
+        const rb = b === actIdx ? 2 : b === hovIdx ? 1 : 0;
+        return ra - rb;
+      });
+      for (const i of tOrder) {
+        const anc = ANCHORS[tPos[i]];
+        const mid = tArr[i];
+        const mod = mid ? (TUNING_BY_ID[mid] || null) : null;
+        const isAct = i === actIdx;
+        const isHov = i === hovIdx;
+        const isHi = isAct || isHov;
+        // Slight lateral offset if two cells share the same category so 3D nodes never overlap
+        const baseC = (mod && catCoords[mod.cat]) ? catCoords[mod.cat] : defCoords[i];
+        const xSpread = mod ? (i === 0 ? -0.18 : i === 1 ? 0.18 : 0) : 0;
+        const nx = baseC[0] + xSpread, ny = baseC[1], nz = baseC[2];
+        const pNode = proj(nx, ny, nz);
+        h3.slotPts[i] = pNode;
+
+        ctx.save();
+        // 3D wireframe octahedron / subsystem beacon inside the aircraft
+        const nRad3 = isAct ? 0.22 : (mod ? 0.17 : 0.13);
+        ctx.strokeStyle = isHi ? amberHex : (mod ? 'rgba(255,230,160,0.68)' : rgbaHud(0.45 * dimMul));
+        ctx.lineWidth = isAct ? 1.85 : 1.15;
+        if (isHi) { ctx.shadowColor = amberHex; ctx.shadowBlur = isAct ? (9 + pulse * 5) : 6; }
+        ctx.beginPath();
+        drawSeg(nx - nRad3, ny, nz, nx, ny + nRad3, nz);
+        drawSeg(nx + nRad3, ny, nz, nx, ny + nRad3, nz);
+        drawSeg(nx, ny, nz - nRad3, nx, ny + nRad3, nz);
+        drawSeg(nx, ny, nz + nRad3, nx, ny + nRad3, nz);
+        drawSeg(nx - nRad3, ny, nz, nx, ny - nRad3, nz);
+        drawSeg(nx + nRad3, ny, nz, nx, ny - nRad3, nz);
+        drawSeg(nx, ny, nz - nRad3, nx, ny - nRad3, nz);
+        drawSeg(nx, ny, nz + nRad3, nx, ny - nRad3, nz);
+        drawSeg(nx - nRad3, ny, nz, nx, ny, nz + nRad3);
+        drawSeg(nx, ny, nz + nRad3, nx + nRad3, ny, nz);
+        drawSeg(nx + nRad3, ny, nz, nx, ny, nz - nRad3);
+        drawSeg(nx, ny, nz - nRad3, nx - nRad3, ny, nz);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        // Pulsing tactical reticle ring around active/hovered subsystem node
+        if (isHi) {
+          const ringR = (isAct ? 14.5 : 11.5) + (isAct ? pulse * 3.0 : 0);
+          ctx.strokeStyle = isAct ? '#ffffff' : amberHex;
+          ctx.lineWidth = isAct ? 1.7 : 1.3;
+          ctx.beginPath(); ctx.arc(pNode.x, pNode.y, ringR, 0, TAU); ctx.stroke();
+          if (isAct) {
+            ctx.beginPath();
+            for (let k = 0; k < 4; k++) {
+              const a = k * Math.PI * 0.5 + Math.PI * 0.25;
+              const ca = Math.cos(a), sa = Math.sin(a);
+              ctx.moveTo(pNode.x + ca * (ringR - 3), pNode.y + sa * (ringR - 3));
+              ctx.lineTo(pNode.x + ca * (ringR + 5), pNode.y + sa * (ringR + 5));
+            }
+            ctx.stroke();
+          }
+        }
+
+        // Dynamic broken leader line to Tuning Cell card
+        const ax = anc.ax, ay = anc.ay;
+        const pmx = pNode.x, pmy = pNode.y;
+        let pts;
+        if (anc.side === 'left') {
+          const elbowX = Math.min(pmx - 16, Math.max(ax + 16, lerp(ax, pmx, 0.42)));
+          pts = [[pmx, pmy], [elbowX, ay], [ax, ay]];
+        } else if (anc.side === 'right') {
+          const elbowX = Math.max(pmx + 16, Math.min(ax - 16, lerp(ax, pmx, 0.42)));
+          pts = [[pmx, pmy], [elbowX, ay], [ax, ay]];
+        } else {
+          const midY = Math.max(pmy + 18, ay - 22);
+          pts = [[pmx, pmy], [pmx, midY], [ax, midY], [ax, ay]];
+        }
+        const drawPoly = () => {
+          ctx.beginPath();
+          ctx.moveTo(pts[0][0], pts[0][1]);
+          for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]);
+          ctx.stroke();
+        };
+        if (isHi) {
+          ctx.strokeStyle = 'rgba(255,230,160,0.30)';
+          ctx.lineWidth = 5;
+          drawPoly();
+        }
+        ctx.strokeStyle = isHi ? amberHex : (mod ? 'rgba(255,230,160,0.52)' : rgbaHud(0.42 * dimMul));
+        ctx.lineWidth = isHi ? 2.0 : 1.2;
+        drawPoly();
+
+        ctx.fillStyle = isAct ? '#ffffff' : (mod ? amberHex : rgbaHud(0.85 * dimMul));
+        ctx.beginPath(); ctx.arc(pmx, pmy, isAct ? 3.2 : 2.3, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.arc(ax, ay, 2.6, 0, TAU); ctx.fill();
+        ctx.restore();
+      }
     }
 
     // 4. Top Cannon Caption (cleanly hidden if top lockBar is active)
     if (h3.unlocked) {
-      const gunLbl = `ЛКМ · ${ac.gun.name} · УРОН ${ac.gun.dmg}`;
+      const effGun3d = +(ac.gun.dmg * GAME.getTuningBonuses(ac).gunDmgMul).toFixed(2);
+      const gunLbl = `ЛКМ · ${ac.gun.name} · УРОН ${effGun3d}`;
       const shownGun = (typeof I18N !== 'undefined' && I18N.lang !== 'ru') ? I18N.tr(gunLbl) : gunLbl;
       ctx.fillStyle = rgbaHud(0.78);
       ctx.font = '700 10px "Bahnschrift", Consolas, monospace';
@@ -852,11 +1057,23 @@ Object.assign(HUD, {
     const acUnlocked = PROGRESSION.isAcUnlocked(ac.id);
     const acRevealed = PROGRESSION.isAcRevealed(ac.id);
     const l = GAME.getLoadoutFor(ac);
+    const tArr = GAME.getTuningFor(ac);
     if (this.hangarSlot >= ac.slots) this.hangarSlot = 0;
+    const isTuning = this.hangarMode === 'tuning';
 
     if (this.hangar.treeBtn) {
       this.hangar.treeBtn.textContent = `★ ПРОКАЧКА (${PROGRESSION.sp} ОЧК.)`;
     }
+    if (this.hangar.modeWeap && this.hangar.modeTuning) {
+      const eqW = l.filter(Boolean).length;
+      const eqT = tArr.filter(Boolean).length;
+      this.hangar.modeWeap.textContent = acRevealed ? `⚔ ВООРУЖЕНИЕ · ${eqW}/${ac.slots}` : '⚔ ВООРУЖЕНИЕ · ???';
+      this.hangar.modeTuning.textContent = acRevealed ? `⚙ ТЮНИНГ БОРТА · ${eqT}/3` : '⚙ ТЮНИНГ БОРТА · ???';
+      this.hangar.modeWeap.classList.toggle('active', !isTuning);
+      this.hangar.modeTuning.classList.toggle('active', isTuning);
+    }
+    if (this.hangar.weapSec) this.hangar.weapSec.style.display = isTuning ? 'none' : '';
+    if (this.hangar.modSec)  this.hangar.modSec.style.display  = isTuning ? '' : 'none';
 
     // 1. Top 12 aircraft tabs (hide unrevealed aircraft names behind '???')
     for (const b of this.hangar.tabs) {
@@ -875,7 +1092,7 @@ Object.assign(HUD, {
     }
 
     // 2. Blueprint SVG + surrounding slots + lock bar if viewing a locked aircraft
-    this.renderHangarBlueprint(ac, l, acUnlocked, acRevealed);
+    this.renderHangarBlueprint(ac, l, tArr, acUnlocked, acRevealed);
 
     if (this.hangar.lockBar) {
       if (acUnlocked) {
@@ -929,11 +1146,14 @@ Object.assign(HUD, {
         <div><span>ШТОПОР</span><i><b style="width:0%"></b></i><em>???</em></div>
       `;
       if (this.hangar.bayTitle) this.hangar.bayTitle.textContent = 'ВООРУЖЕНИЕ ЗАСЕКРЕЧЕНО';
+      if (this.hangar.slotClear) this.hangar.slotClear.style.display = 'none';
+      if (this.hangar.weapClearAll) this.hangar.weapClearAll.style.display = 'none';
       if (this.hangar.defLoad) this.hangar.defLoad.style.display = 'none';
       this.hangar.weapGrid.innerHTML = `<div class="h-myst-bay">🔒 СПИСОК ПОДВЕСОВ СКРЫТ — СНАЧАЛА ОТКРОЙТЕ ПРЕДЫДУЩИЙ САМОЛЁТ В ВЕТКЕ ПРОКАЧКИ</div>`;
-      if (this.hangar.tuningSlots) this.hangar.tuningSlots.innerHTML = '';
+      if (this.hangar.modTitle) this.hangar.modTitle.textContent = '⚙ ТЮНИНГ ЗАСЕКРЕЧЕН';
       if (this.hangar.modGrid) this.hangar.modGrid.innerHTML = `<div class="h-myst-bay">🔒 ЯЧЕЙКИ ТЮНИНГА СТАНУТ ДОСТУПНЫ ПОСЛЕ ОТКРЫТИЯ БОРТА</div>`;
       if (this.hangar.modClear) this.hangar.modClear.style.display = 'none';
+      if (this.hangar.modClearAll) this.hangar.modClearAll.style.display = 'none';
       return;
     }
 
@@ -944,9 +1164,9 @@ Object.assign(HUD, {
     const baseKmh = GAME.getMaxSpeedKmh(ac, null);
     const effKmh  = GAME.getMaxSpeedKmh(ac, tb);
     const spdBoosted = effKmh > baseKmh + 5;
-    const spdBar = clamp(Math.round(effKmh / 2500 * 100), 8, 100);
+    const spdBar = clamp(Math.round(effKmh / (AC_REF_MAX.kmh || 2450) * 100), 8, 100);
     const agiBar = Math.min(100, Math.round(ac.bars.agi * tb.agiMul));
-    const armBar = clamp(Math.round(effHp / 185 * 100), 10, 100);
+    const armBar = clamp(Math.round(effHp / (AC_REF_MAX.hp || 185) * 100), 10, 100);
     const stbBar = Math.min(100, Math.round(ac.bars.stb * tb.spinMul));
 
     this.hangar.acName.textContent = ac.name;
@@ -966,6 +1186,9 @@ Object.assign(HUD, {
         ? `СЛОТ [${this.hangarSlot + 1}] · ${hp.name} — ВЫБЕРИ ВООРУЖЕНИЕ`
         : `ПРЕДПРОСМОТР ВООРУЖЕНИЯ ${ac.name} (ОТКРОЙ САМОЛЁТ ДЛЯ ОСНАЩЕНИЯ)`;
     }
+    const hasAnyWeap = l.some(Boolean);
+    if (this.hangar.slotClear) this.hangar.slotClear.style.display = (acUnlocked && !!l[this.hangarSlot]) ? '' : 'none';
+    if (this.hangar.weapClearAll) this.hangar.weapClearAll.style.display = (acUnlocked && hasAnyWeap) ? '' : 'none';
     if (this.hangar.defLoad) this.hangar.defLoad.style.display = (acUnlocked && PROGRESSION.unlockedWeap.length > 0) ? '' : 'none';
 
     const equipped = l[this.hangarSlot];
@@ -1033,7 +1256,7 @@ Object.assign(HUD, {
             <strong>${w.name}</strong>
             <span class="ctrl-mode-tag">${tagText}</span>
           </div>
-          <div class="hangar-spw-sub">${w.title} · <b>УРОН ${weaponDmgLabel(w)}</b> · КД ${w.cd.toFixed(1)}с</div>
+          <div class="hangar-spw-sub">${w.title} · <b>УРОН ${weaponDmgLabel(w)}</b> · КД ${(w.cd * tb.weapCdMul).toFixed(1)}с</div>
           <p>${w.desc}</p>
           ${lockHtml}
         </button>
@@ -1047,7 +1270,7 @@ Object.assign(HUD, {
         if (!PROGRESSION.isWeapUnlocked(wid)) {
           if (PROGRESSION.canUnlockWeap(wid)) {
             PROGRESSION.unlockWeap(wid);
-            if (acUnlocked) GAME.setSlotWeapon(this.hangarSlot, wid);
+            if (acUnlocked) GAME.setSlotWeapon(this.hangarSlot, wid, ac);
             this.syncHangarUI();
             this.syncTechTreeUI();
             this.updateMenu();
@@ -1060,13 +1283,12 @@ Object.assign(HUD, {
         }
         if (!acUnlocked) return;
         SFX.click();
-        GAME.setSlotWeapon(this.hangarSlot, wid);
+        GAME.setSlotWeapon(this.hangarSlot, wid, ac);
       };
     }
 
-    // 5. Passive Tuning: 3 Modification Slots + 9 Mods Grid (unlocked via Skill Points!)
-    if (this.hangar.tuningSlots && this.hangar.modGrid) {
-      const tArr = GAME.getTuningFor(ac);
+    // 5. Passive Tuning: 9 Mods Grid (3 cells live directly on the 3D Hangar Stage in Tuning Mode!)
+    if (this.hangar.modGrid) {
       const roman = ['I', 'II', 'III'];
       if (this.hangar.modTitle) {
         this.hangar.modTitle.textContent = acUnlocked
@@ -1074,29 +1296,10 @@ Object.assign(HUD, {
           : `⚙ ПАССИВНЫЙ ТЮНИНГ (ОТКРОЙТЕ САМОЛЁТ ДЛЯ УСТАНОВКИ)`;
       }
       if (this.hangar.modClear) {
-        this.hangar.modClear.style.display = (acUnlocked && tArr[this.hangarModSlot]) ? '' : 'none';
+        this.hangar.modClear.style.display = (acUnlocked && !!tArr[this.hangarModSlot]) ? '' : 'none';
       }
-
-      this.hangar.tuningSlots.innerHTML = [0, 1, 2].map(idx => {
-        const mid = tArr[idx];
-        const mod = mid ? TUNING_BY_ID[mid] : null;
-        const isAct = idx === this.hangarModSlot;
-        return `
-          <button class="h-tslot${isAct ? ' active' : ''}${mod ? ' filled' : ' is-empty'}" data-tslot="${idx}">
-            <div class="hts-top">
-              <span>ЯЧЕЙКА [${roman[idx]}]</span>
-              ${mod ? `<b class="hts-tag">${mod.tag}</b>` : '<small>ПУСТО</small>'}
-            </div>
-            <div class="hts-body">
-              ${modIconSVG(mod ? mod.icon : 'empty')}
-              <strong>${mod ? mod.name : 'ВЫБРАТЬ МОДИФИКАЦИЮ'}</strong>
-            </div>
-          </button>
-        `;
-      }).join('');
-
-      for (const sb of this.hangar.tuningSlots.querySelectorAll('.h-tslot')) {
-        sb.onclick = () => { SFX.click(); this.hangarModSlot = +sb.dataset.tslot; this.syncHangarUI(); };
+      if (this.hangar.modClearAll) {
+        this.hangar.modClearAll.style.display = (acUnlocked && tArr.some(Boolean)) ? '' : 'none';
       }
 
       const eqMod = tArr[this.hangarModSlot];

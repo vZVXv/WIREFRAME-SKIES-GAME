@@ -24,21 +24,20 @@ const GAME = {
   getLoadoutFor(ac) {
     if (!this.loadouts[ac.id]) this.loadouts[ac.id] = ac.defLoadout.slice();
     const arr = this.loadouts[ac.id];
-    const unlockedAllowed = ac.allowed.filter(id => PROGRESSION.isWeapUnlocked(id));
     if (arr.length > ac.slots) arr.length = ac.slots;
-    if (!unlockedAllowed.length) {
-      for (let i = 0; i < ac.slots; i++) arr[i] = null;
-      return arr;
-    }
-    const pref = ac.defLoadout.filter(id => unlockedAllowed.includes(id));
-    const pool = pref.length ? pref : unlockedAllowed;
+    while (arr.length < ac.slots) arr.push(null);
+    const out = new Array(ac.slots);
     for (let i = 0; i < ac.slots; i++) {
       const cur = arr[i];
-      if (!cur || !WEAPON_BY_ID[cur] || !ac.allowed.includes(cur) || !PROGRESSION.isWeapUnlocked(cur)) {
-        arr[i] = pool[i % pool.length] || null;
+      if (!cur) {
+        out[i] = null; // intentionally empty slot — never auto-refill!
+      } else if (WEAPON_BY_ID[cur] && ac.allowed.includes(cur) && PROGRESSION.isWeapUnlocked(cur)) {
+        out[i] = cur;
+      } else {
+        out[i] = null; // locked or incompatible — stays empty without erasing saved preference
       }
     }
-    return arr;
+    return out;
   },
   get loadout() {
     return this.getLoadoutFor(this.aircraft);
@@ -79,25 +78,26 @@ const GAME = {
   getTuningBonuses(ac) {
     const arr = this.getTuningFor(ac || this.aircraft);
     const has = id => arr.includes(id);
+    const S = TUNING_SPECS;
     return {
-      hpMul:        has('armor')        ? 1.20 : 1.0,
-      armorRes:     has('armor')        ? 0.72 : 1.0,
-      sysDmgMul:    has('self_seal')    ? 0.70 : 1.0,
-      repairMul:    has('self_seal')    ? 1.35 : 1.0,
-      gTolMul:      has('g_suit')       ? 1.30 : 1.0,
-      thrustMul:    has('engine')       ? 1.20 : 1.0,
-      topSpdMul:    has('engine')       ? 1.16 : 1.0,
-      agiMul:       has('actuators')    ? 1.12 : 1.0,
-      rollMul:      has('actuators')    ? 1.12 : 1.0,
-      spinMul:      has('actuators')    ? 1.15 : 1.0,
-      flareMax:     has('flares_ext')   ? 2 : 1,
-      lockRateMul:  has('seeker')       ? 1.333 : 1.0,
-      lockRangeMul: has('seeker')       ? 1.15 : 1.0,
-      gunCdMul:     has('gun_cool')     ? 0.84 : 1.0,
-      gunDmgMul:    has('gun_cool')     ? 1.15 : 1.0,
-      gunHeatMul:   has('gun_cool')     ? 0.72 : 1.0,
-      gunCoolMul:   has('gun_cool')     ? 1.35 : 1.0,
-      weapCdMul:    has('pylon_reload') ? 0.64 : 1.0
+      hpMul:        has('armor')        ? S.armor.hpMul             : 1.0,
+      armorRes:     has('armor')        ? S.armor.armorRes          : 1.0,
+      sysDmgMul:    has('self_seal')    ? S.self_seal.sysDmgMul     : 1.0,
+      repairMul:    has('self_seal')    ? S.self_seal.repairMul     : 1.0,
+      gTolMul:      has('g_suit')       ? S.g_suit.gTolMul          : 1.0,
+      thrustMul:    has('engine')       ? S.engine.thrustMul        : 1.0,
+      topSpdMul:    has('engine')       ? S.engine.topSpdMul        : 1.0,
+      agiMul:       has('actuators')    ? S.actuators.agiMul        : 1.0,
+      rollMul:      has('actuators')    ? S.actuators.rollMul       : 1.0,
+      spinMul:      has('actuators')    ? S.actuators.spinMul       : 1.0,
+      flareMax:     has('flares_ext')   ? S.flares_ext.flareMax     : 1,
+      lockRateMul:  has('seeker')       ? S.seeker.lockRateMul      : 1.0,
+      lockRangeMul: has('seeker')       ? S.seeker.lockRangeMul     : 1.0,
+      gunCdMul:     has('gun_cool')     ? S.gun_cool.gunCdMul       : 1.0,
+      gunDmgMul:    has('gun_cool')     ? S.gun_cool.gunDmgMul      : 1.0,
+      gunHeatMul:   has('gun_cool')     ? S.gun_cool.gunHeatMul     : 1.0,
+      gunCoolMul:   has('gun_cool')     ? S.gun_cool.gunCoolMul     : 1.0,
+      weapCdMul:    has('pylon_reload') ? S.pylon_reload.weapCdMul  : 1.0
     };
   },
 
@@ -169,7 +169,7 @@ const GAME = {
   inSpin: false, spinDir: 1, spinEnergy: 0, spinGrace: 0, spinAlarmT: 0,
 
   // Active TLS laser & RKTL staggered salvo runtime state
-  laserT: 0, laserHitAcc: 0, tlsSlot: -1, rktQueue: 0, rktAcc: 0, rktSlot: -1,
+  laserT: 0, laserDur: 2.1, laserHitAcc: 0, tlsSlot: -1, rktQueue: 0, rktTotal: 8, rktAcc: 0, rktSlot: -1,
   vortex: [[], []],
 
   // Input & weapons
@@ -530,7 +530,7 @@ const GAME = {
       if (s.loadouts && typeof s.loadouts === 'object') {
         for (const a of AIRCRAFT) {
           const arr = s.loadouts[a.id];
-          if (Array.isArray(arr) && arr.length === a.slots && arr.every(id => WEAPON_BY_ID[id] && a.allowed.includes(id))) {
+          if (Array.isArray(arr) && arr.length === a.slots && arr.every(id => id === null || (WEAPON_BY_ID[id] && a.allowed.includes(id)))) {
             this.loadouts[a.id] = arr.slice();
           }
         }
@@ -546,6 +546,11 @@ const GAME = {
     } catch (e) {}
     if (!PROGRESSION.isAcUnlocked(this.aircraft.id)) this.acIdx = 0;
     this.activeSlot = clamp(this.activeSlot, 0, this.aircraft.slots - 1);
+    const _initLoad = this.loadout;
+    if (!_initLoad[this.activeSlot]) {
+      const _firstEq = _initLoad.findIndex(Boolean);
+      if (_firstEq >= 0) this.activeSlot = _firstEq;
+    }
   },
 
   saveHangarPrefs() {
@@ -603,12 +608,23 @@ const GAME = {
     HUD.syncWeaponBar();
   },
 
-  setSlotWeapon(slotIdx, weaponId) {
-    const ac = this.aircraft;
-    if (slotIdx < 0 || slotIdx >= ac.slots || !WEAPON_BY_ID[weaponId] || !ac.allowed.includes(weaponId) || !PROGRESSION.isWeapUnlocked(weaponId)) return;
-    this.loadout[slotIdx] = weaponId;
-    this.slotCd[slotIdx] = 0; this.slotFlash[slotIdx] = 0; this.slotVisCd[slotIdx] = 0;
-    this.lockProgress = 0; this.locked = false; this.wasLocked = false;
+  setSlotWeapon(slotIdx, weaponId, acObj) {
+    const ac = acObj || this.aircraft;
+    if (slotIdx < 0 || slotIdx >= ac.slots) return;
+    if (!this.loadouts[ac.id]) this.loadouts[ac.id] = ac.defLoadout.slice();
+    const arr = this.loadouts[ac.id];
+    while (arr.length < ac.slots) arr.push(null);
+    if (!weaponId) {
+      arr[slotIdx] = null;
+    } else {
+      if (!WEAPON_BY_ID[weaponId] || !ac.allowed.includes(weaponId) || !PROGRESSION.isWeapUnlocked(weaponId)) return;
+      const curEff = this.getLoadoutFor(ac)[slotIdx];
+      arr[slotIdx] = (curEff === weaponId) ? null : weaponId; // clicking active weapon toggles slot empty
+    }
+    if (ac === this.aircraft) {
+      this.slotCd[slotIdx] = 0; this.slotFlash[slotIdx] = 0; this.slotVisCd[slotIdx] = 0;
+      this.lockProgress = 0; this.locked = false; this.wasLocked = false;
+    }
     this.saveHangarPrefs();
     HUD.updateBadges();
     HUD.updateMenu();
@@ -616,11 +632,49 @@ const GAME = {
     HUD.syncWeaponBar();
   },
 
-  resetDefaultLoadout() {
-    const ac = this.aircraft;
-    this.loadouts[ac.id] = ac.defLoadout.slice();
-    this.slotCd = [0, 0, 0, 0, 0];
-    this.activeSlot = clamp(this.activeSlot, 0, ac.slots - 1);
+  clearAllWeapons(acObj) {
+    const ac = acObj || this.aircraft;
+    this.loadouts[ac.id] = new Array(ac.slots).fill(null);
+    if (ac === this.aircraft) {
+      this.slotCd = [0, 0, 0, 0, 0]; this.slotFlash = [0, 0, 0, 0, 0]; this.slotVisCd = [0, 0, 0, 0, 0];
+      this.lockProgress = 0; this.locked = false; this.wasLocked = false;
+    }
+    this.saveHangarPrefs();
+    HUD.updateBadges();
+    HUD.updateMenu();
+    HUD.syncHangarUI();
+    HUD.syncWeaponBar();
+  },
+
+  clearAllTuning(acObj) {
+    const ac = acObj || this.aircraft;
+    this.tuning[ac.id] = [null, null, null];
+    this.maxHp = Math.round(this.aircraft.hp * this.getTuningBonuses().hpMul);
+    if (this.state !== 'play') { this.hp = this.maxHp; this.flareCharges = this.getTuningBonuses().flareMax; this.flareCd = 0; }
+    this.saveHangarPrefs();
+    HUD.updateBadges();
+    HUD.updateMenu();
+    HUD.syncHangarUI();
+    HUD.syncWeaponBar();
+  },
+
+  resetDefaultLoadout(acObj) {
+    const ac = acObj || this.aircraft;
+    const unlockedAllowed = ac.allowed.filter(id => PROGRESSION.isWeapUnlocked(id));
+    if (!unlockedAllowed.length) {
+      this.loadouts[ac.id] = ac.defLoadout.slice();
+    } else {
+      const pref = ac.defLoadout.filter(id => unlockedAllowed.includes(id));
+      const pool = pref.length ? pref : unlockedAllowed;
+      this.loadouts[ac.id] = Array.from({ length: ac.slots }, (_, i) => {
+        const d = ac.defLoadout[i];
+        return (d && unlockedAllowed.includes(d)) ? d : (pool[i % pool.length] || null);
+      });
+    }
+    if (ac === this.aircraft) {
+      this.slotCd = [0, 0, 0, 0, 0];
+      this.activeSlot = clamp(this.activeSlot, 0, ac.slots - 1);
+    }
     this.saveHangarPrefs();
     HUD.updateBadges();
     HUD.updateMenu();
@@ -647,7 +701,7 @@ const GAME = {
             : `${w.name}: [ПКМ] ТАКТИЧЕСКИЙ ЛАЗЕР`;
       this.flashWeapHint(hint, false);
     } else {
-      this.flashWeapHint('СЛОТ ПУСТ — ОТКРОЙТЕ МОДУЛИ В [★ ПРОКАЧКА]', true);
+      this.flashWeapHint(PROGRESSION.unlockedWeap.length ? 'СЛОТ ПУСТ — СНАРЯДИТЕ В АНГАРЕ' : 'СЛОТ ПУСТ — ОТКРОЙТЕ МОДУЛИ В [★ ПРОКАЧКА]', true);
     }
     HUD.syncWeaponBar();
   },
@@ -2211,7 +2265,7 @@ const GAME = {
     if (this.fireGap > 0) return;
     const slotIdx = this.activeSlot;
     const w = this.getActiveWeapon();
-    if (!w) { this.flashWeapHint('НЕТ ПОДВЕСОВ — ОТКРОЙТЕ МОДУЛИ В [★ ПРОКАЧКА]', true); SFX.click(); return; }
+    if (!w) { this.flashWeapHint(PROGRESSION.unlockedWeap.length ? (this.loadout.some(Boolean) ? 'СЛОТ ПУСТ — ВЫБЕРИ ДРУГОЙ [1–5]' : 'БЕЗ ПОДВЕСОВ — ТОЛЬКО ПУШКА [ЛКМ]') : 'НЕТ ПОДВЕСОВ — ОТКРОЙТЕ МОДУЛИ В [★ ПРОКАЧКА]', true); SFX.click(); return; }
 
     if (w.cat === 'bomb') {
       this.flashWeapHint(`БОМБЫ СБРАСЫВАЮТСЯ НА [ПРОБЕЛ]`, true);
@@ -2306,12 +2360,12 @@ const GAME = {
     }
 
     if (w.id === 'tls') {
-      this.laserT = 2.1; this.laserHitAcc = 0; this.tlsSlot = slotIdx;
+      this.laserDur = w.dur || 2.1; this.laserT = this.laserDur; this.laserHitAcc = 0; this.tlsSlot = slotIdx;
       this.slotCd[slotIdx] = this.noCooldown ? 0 : w.cd * this.getTuningBonuses().weapCdMul; this.slotVisCd[slotIdx] = 0; this.slotFlash[slotIdx] = 0; this.fireGap = this.noCooldown ? 0.12 : 0.25;
       SFX.laser();
       this.pushFeed('TLS: ТАКТИЧЕСКИЙ ЛАЗЕР АКТИВЕН', 'ally');
     } else if (w.id === 'rktl') {
-      this.rktQueue = 8; this.rktAcc = 0; this.rktSlot = slotIdx;
+      this.rktTotal = w.count || 8; this.rktQueue = this.rktTotal; this.rktAcc = 0; this.rktSlot = slotIdx;
       this.slotCd[slotIdx] = this.noCooldown ? 0 : w.cd * this.getTuningBonuses().weapCdMul; this.slotVisCd[slotIdx] = this.noCooldown ? 0.65 : 0; this.slotFlash[slotIdx] = 0; this.fireGap = this.noCooldown ? 0.12 : 0.25;
       this.pushFeed('RKTL: ЗАЛП НАР (8x)', 'ally');
     }
@@ -2668,7 +2722,7 @@ const GAME = {
     if (this.rktQueue > 0) {
       this.rktAcc -= dt;
       if (this.rktAcc <= 0) {
-        const firstRkt = this.rktQueue === 8;
+        const firstRkt = this.rktQueue === (this.rktTotal || 8);
         this.rktQueue--; this.rktAcc = 0.055;
         const p = SQUAD.planes[0], side = this.rktQueue % 2 === 0 ? -1 : 1;
         if (this.rktSlot >= 0 && this.rktSlot < this.aircraft.slots) {
@@ -3252,7 +3306,7 @@ const GAME = {
 
     if (this.alive && this.laserT > 0) {
       const p = SQUAD.planes[0];
-      const u = this.laserT / 2.1;
+      const u = this.laserT / (this.laserDur || 2.1);
       const la = (u < 0.15 ? u / 0.15 : 1) * (0.85 + Math.sin(T * 70) * 0.15);
       if (this.camMode !== 'cockpit' && this.tlsSlot >= 0 && this.tlsSlot < this.aircraft.slots) {
         this.getHardpointWorldPos(p, this.aircraft, this.tlsSlot, _gmP);

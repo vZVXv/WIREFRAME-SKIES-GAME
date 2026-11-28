@@ -103,7 +103,7 @@ class AllyForce extends Force {
     const cands = [];
     for (const s of this.list) {
       if (!s.alive || s.ty.fires !== 'missile' || s.cd > 0) continue;
-      const t = ENEMIES.nearest(s.pos, s.plane ? 220 : 380, x => x.hp - x.incoming > 0 && (s.plane ? !!x.plane : true));
+      const t = ENEMIES.nearest(s.pos, s.plane ? COMBAT_RANGES.allyAirMsl : COMBAT_RANGES.allyGroundMsl, x => x.hp - x.incoming > 0 && (s.plane ? !!x.plane : true));
       if (t) cands.push([s, t]);
     }
     if (!cands.length) return;

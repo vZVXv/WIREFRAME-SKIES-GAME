@@ -143,7 +143,7 @@ const AIRCRAFT = [
     id: 'b2', name: 'B-2A SPIRIT', role: 'СТРАТЕГ. БОМБАРДИРОВЩИК', glyph: 'b2', engines: 2,
     slots: 5, allowed: ['aim9x', 'agm65', 'lagm', 'mk82', 'fab500', 'cbu87', 'faeb'], defLoadout: ['mk82', 'fab500', 'cbu87', 'faeb', 'lagm'],
     hardpoints: [{ m: [-0.88, 0.22], pos: 'tl', name: 'ЛЕВ. ПЕРЕДН. ОТСЕК' }, { m: [0.88, 0.22], pos: 'tr', name: 'ПРАВ. ПЕРЕДН. ОТСЕК' }, { m: [-0.56, -0.14], pos: 'bl', name: 'ЛЕВ. БОМБООТСЕК' }, { m: [0.56, -0.14], pos: 'br', name: 'ПРАВ. БОМБООТСЕК' }, { m: [0.00, 0.04], pos: 'bc', name: 'РОТОРНЫЙ ОТСЕК' }],
-    desc: 'Летающее крыло: колоссальная живучесть (185 HP), 5 внутренних бомбоотсеков под любые бомбы и крылатые ракеты.',
+    desc: 'Летающее крыло: колоссальная живучесть и вместительные внутренние бомбоотсеки под любые бомбы и крылатые ракеты.',
     hp: 185, thrust: 0.88, topSpd: 0.84, agility: 0.74, roll: 0.74, stallSpd: 11.2, stallKmh: 215, maxKmh: 970, spinResist: 1.48,
     nozzleX: 0.95, nozzleY: 0.05, nozzleZ: 1.55,
     gun: { name: '30mm Оборона', short: '30ММ', cd: 0.082, dmg: 0.6, speed: 188, spread: 0.011, heavy: true, heat: 0.0235, cool: 0.31, ohCool: 0.22 },
@@ -212,11 +212,29 @@ const WEAPONS = [
   { id: 'cbu87',  name: 'CBU-87',  cat: 'bomb', guided: false, title: 'КАССЕТНАЯ БОМБА (6x СУБ.)',   cd: 5.8, radius: 58, dmg: 2, count: 1, cluster: 6, icon: 'cbu',   desc: 'Раскрывается над целью на 6 суббоеприпасов, накрывая обширную площадь (58 ед.).' },
   { id: 'faeb',   name: 'FAEB',    cat: 'bomb', guided: false, title: 'ТЕРМОБАРИЧЕСКАЯ БОМБА',       cd: 8.5, radius: 78, dmg: 5, count: 1, cluster: 0, icon: 'faeb',  desc: 'Объёмно-детонирующий боеприпас: гигантская двойная ударная волна радиусом 78 ед.' },
   // Unguided Barrage & Energy Weapons
-  { id: 'rktl',   name: 'RKTL',    cat: 'spec', guided: false, title: 'БЛОК НАР (8x РАКЕТ)',         cd: 5.2, radius: 16, dmg: 1, icon: 'rktl', desc: 'Веерный залп из 8 неуправляемых ракет с баллистической дугой — отлично по боссам.' },
-  { id: 'tls',    name: 'TLS',     cat: 'spec', guided: false, title: 'ТАКТИЧЕСКИЙ ЛАЗЕР',           cd: 9.0, radius: 0,  dmg: 0.7, icon: 'tls',  desc: 'Непрерывный боевой луч на 2.1 с по курсу носа. Режет истребители и броню боссов.' }
+  { id: 'rktl',   name: 'RKTL',    cat: 'spec', guided: false, title: 'БЛОК НАР',                    cd: 5.2, radius: 16, dmg: 1, count: 8, icon: 'rktl', desc: '' },
+  { id: 'tls',    name: 'TLS',     cat: 'spec', guided: false, title: 'ТАКТИЧЕСКИЙ ЛАЗЕР',           cd: 9.0, radius: 0,  dmg: 0.7, dur: 2.1, icon: 'tls',  desc: '' }
 ];
 const WEAPON_BY_ID = {};
-for (const w of WEAPONS) WEAPON_BY_ID[w.id] = w;
+for (const w of WEAPONS) {
+  WEAPON_BY_ID[w.id] = w;
+  if (w.id === 'aim9x')  w.desc = `Быстрый ИК-захват (${w.lockTime} с), резвый разгонный двигатель (${w.burnTime} с) и манёвренность в БВБ.`;
+  else if (w.id === 'aim120') w.desc = `Дальний перехват с горкой (лофтом) до ${(w.range / 100).toFixed(1)} км, мощный двигатель ${w.burnTime} с, ${w.dmg} урона.`;
+  else if (w.id === 'aam4') {
+    w.title = `ЗАЛП ${w.salvo}x ВОЗДУХ-ВОЗДУХ`;
+    w.desc  = `После захвата запускает до ${w.salvo} самонаводящихся ракет с лофтом по целям впереди.`;
+  } else if (w.id === 'agm65') w.desc = `Бронебойная ракета по кораблям, ПВО и боссам: ${w.dmg} урона + осколочный радиус.`;
+  else if (w.id === 'lagm')  w.desc = `Дальнобойная крылатая ракета с лофтом, мощной боеголовкой и ударной волной ${w.splash} ед.`;
+  else if (w.id === 'mk82')  w.title = `ПАРА ФУГАСНЫХ БОМБ (${w.count}x)`;
+  else if (w.id === 'cbu87') {
+    w.title = `КАССЕТНАЯ БОМБА (${w.cluster}x СУБ.)`;
+    w.desc  = `Раскрывается над целью на ${w.cluster} суббоеприпасов, накрывая обширную площадь (${w.radius} ед.).`;
+  } else if (w.id === 'faeb') w.desc = `Объёмно-детонирующий боеприпас: гигантская двойная ударная волна радиусом ${w.radius} ед.`;
+  else if (w.id === 'rktl') {
+    w.title = `БЛОК НАР (${w.count}x РАКЕТ)`;
+    w.desc  = `Веерный залп из ${w.count} неуправляемых ракет с баллистической дугой — отлично по боссам.`;
+  } else if (w.id === 'tls') w.desc = `Непрерывный боевой луч на ${w.dur} с по курсу носа. Режет истребители и броню боссов.`;
+}
 
 /* ---- Profile Progression & Tech Unlock Tree (3 Aircraft Branches + 3 Weapon Branches) ---- */
 const TECH_TREE = {
@@ -279,17 +297,43 @@ const TECH_TREE = {
     }
   ]
 };
+/* ---- Centralized Tuning Bonus Specs (Single source of truth for GAME.getTuningBonuses & UI tags/descriptions!) ---- */
+const TUNING_SPECS = {
+  armor:        { hpMul: 1.20, armorRes: 0.72 },
+  self_seal:    { sysDmgMul: 0.70, repairMul: 1.35 },
+  g_suit:       { gTolMul: 1.30 },
+  engine:       { thrustMul: 1.20, topSpdMul: 1.16 },
+  actuators:    { agiMul: 1.12, rollMul: 1.12, spinMul: 1.15 },
+  flares_ext:   { flareMax: 2 },
+  seeker:       { lockRateMul: 1.333, lockRangeMul: 1.15 },
+  pylon_reload: { weapCdMul: 0.64 },
+  gun_cool:     { gunCdMul: 0.84, gunDmgMul: 1.15, gunHeatMul: 0.72, gunCoolMul: 1.35 }
+};
+const _tPct = v => Math.round(Math.abs(v - 1) * 100);
+const _tInv = v => Math.round((1 / v - 1) * 100);
+const _tRed = v => Math.round((1 - 1 / v) * 100);
+const _TS = TUNING_SPECS;
+
 /* ---- 9 Passive Aircraft Tuning Modifications (3 Slots in Hangar, 10 SP each, sequential fog-of-war unlock) ---- */
 const TUNING_MODS = [
-  { id: 'armor',        name: 'УСИЛЕННАЯ БРОНЯ',   short: 'БРОНЯ',  tag: '+20% HP',             cat: 'def', icon: 'armor',  cost: 10, req: null,           desc: 'Титановая обшивка планера: увеличивает прочность корпуса (HP) на +20% и снижает риск сбоя узлов.' },
-  { id: 'self_seal',    name: 'ДУБЛИР. СИСТЕМ',    short: 'ДУБЛ.',  tag: '−30% ШТРАФ / +35% РЕМ', cat: 'def', icon: 'repair', cost: 10, req: 'armor',        desc: 'Резервные гидролинии и авионика: ослабляет эффекты повреждений узлов и ускоряет стабилизацию в бою.' },
-  { id: 'g_suit',       name: 'ППК «ПЕРЕГРУЗКА»',  short: 'ППК',    tag: '+30% СТОЙК. К G',     cat: 'def', icon: 'gsuit',  cost: 10, req: 'self_seal',    desc: 'Противоперегрузочный костюм нового поколения: дольше держит потерю сознания и быстрее возвращает зрение.' },
-  { id: 'engine',       name: 'ФОРСИР. ДВИГАТЕЛЬ', short: 'ДВИГ.',  tag: '+20% ТЯГА / +16% СКР', cat: 'eng', icon: 'engine', cost: 10, req: null,           desc: 'Доработанная камера форсажа: +20% к тяге и +16% к предельной скорости самолёта.' },
-  { id: 'actuators',    name: 'СЕРВОПРИВОДЫ ОВТ',  short: 'ОВТ',    tag: '+12% МАНЁВР / +15% ШТ', cat: 'eng', icon: 'agile',  cost: 10, req: 'engine',       desc: 'Ускоренные приводы рулей: +12% к манёвренности и крену, +15% к устойчивости против штопора.' },
-  { id: 'flares_ext',   name: 'ДОП. КАССЕТА ЛТЦ',  short: 'ЛТЦ×2',  tag: '2x ЗАРЯДА ЛТЦ',       cat: 'eng', icon: 'flares', cost: 10, req: 'actuators',    desc: 'Дополнительная кассета тепловых ловушек: позволяет применить [X] дважды подряд до перезарядки.' },
-  { id: 'seeker',       name: 'БЫСТРАЯ ГСН',       short: 'ГСН',    tag: '−25% ЗАХВАТ / +15% ДЛ', cat: 'wpn', icon: 'seeker', cost: 10, req: null,           desc: 'Улучшенная головка самонаведения: −25% времени захвата ракет и +15% дальности ГСН.' },
-  { id: 'pylon_reload', name: 'АВТОМАТ ПОДВЕСОВ',  short: 'КД−36%', tag: '−36% КД ПОДВЕСОВ',    cat: 'wpn', icon: 'reload', cost: 10, req: 'seeker',       desc: 'Ускоренная подготовка пилонов: сокращает перезарядку всех ракет, бомб и спецсистем на 36%.' },
-  { id: 'gun_cool',     name: 'ОХЛАЖДЕНИЕ ПУШКИ',  short: 'ПУШКА',  tag: '+18% ТЕМП / +15% УРН', cat: 'wpn', icon: 'guncool',cost: 10, req: 'pylon_reload', desc: 'Усиленный блок стволов с отводом тепла: +18% темп, +15% урон, −28% нагрева и +35% охлаждение пушки.' }
+  { id: 'armor',        name: 'УСИЛЕННАЯ БРОНЯ',   short: 'БРОНЯ',  tag: `+${_tPct(_TS.armor.hpMul)}% HP`, cat: 'def', icon: 'armor',  cost: 10, req: null,
+    desc: `Титановая обшивка планера: увеличивает прочность корпуса (HP) на +${_tPct(_TS.armor.hpMul)}% и снижает риск сбоя узлов.` },
+  { id: 'self_seal',    name: 'ДУБЛИР. СИСТЕМ',    short: 'ДУБЛ.',  tag: `−${_tPct(_TS.self_seal.sysDmgMul)}% ШТРАФ / +${_tPct(_TS.self_seal.repairMul)}% РЕМ`, cat: 'def', icon: 'repair', cost: 10, req: 'armor',
+    desc: 'Резервные гидролинии и авионика: ослабляет эффекты повреждений узлов и ускоряет стабилизацию в бою.' },
+  { id: 'g_suit',       name: 'ППК «ПЕРЕГРУЗКА»',  short: 'ППК',    tag: `+${_tPct(_TS.g_suit.gTolMul)}% СТОЙК. К G`, cat: 'def', icon: 'gsuit',  cost: 10, req: 'self_seal',
+    desc: 'Противоперегрузочный костюм нового поколения: дольше держит потерю сознания и быстрее возвращает зрение.' },
+  { id: 'engine',       name: 'ФОРСИР. ДВИГАТЕЛЬ', short: 'ДВИГ.',  tag: `+${_tPct(_TS.engine.thrustMul)}% ТЯГА / +${_tPct(_TS.engine.topSpdMul)}% СКР`, cat: 'eng', icon: 'engine', cost: 10, req: null,
+    desc: `Доработанная камера форсажа: +${_tPct(_TS.engine.thrustMul)}% к тяге и +${_tPct(_TS.engine.topSpdMul)}% к предельной скорости самолёта.` },
+  { id: 'actuators',    name: 'СЕРВОПРИВОДЫ ОВТ',  short: 'ОВТ',    tag: `+${_tPct(_TS.actuators.agiMul)}% МАНЁВР / +${_tPct(_TS.actuators.spinMul)}% ШТ`, cat: 'eng', icon: 'agile',  cost: 10, req: 'engine',
+    desc: `Ускоренные приводы рулей: +${_tPct(_TS.actuators.agiMul)}% к манёвренности и крену, +${_tPct(_TS.actuators.spinMul)}% к устойчивости против штопора.` },
+  { id: 'flares_ext',   name: 'ДОП. КАССЕТА ЛТЦ',  short: `ЛТЦ×${_TS.flares_ext.flareMax}`, tag: `${_TS.flares_ext.flareMax}x ЗАРЯДА ЛТЦ`, cat: 'eng', icon: 'flares', cost: 10, req: 'actuators',
+    desc: 'Дополнительная кассета тепловых ловушек: позволяет применить [X] дважды подряд до перезарядки.' },
+  { id: 'seeker',       name: 'БЫСТРАЯ ГСН',       short: 'ГСН',    tag: `−${_tRed(_TS.seeker.lockRateMul)}% ЗАХВАТ / +${_tPct(_TS.seeker.lockRangeMul)}% ДЛ`, cat: 'wpn', icon: 'seeker', cost: 10, req: null,
+    desc: `Улучшенная головка самонаведения: −${_tRed(_TS.seeker.lockRateMul)}% времени захвата ракет и +${_tPct(_TS.seeker.lockRangeMul)}% дальности ГСН.` },
+  { id: 'pylon_reload', name: 'АВТОМАТ ПОДВЕСОВ',  short: `КД−${_tPct(_TS.pylon_reload.weapCdMul)}%`, tag: `−${_tPct(_TS.pylon_reload.weapCdMul)}% КД ПОДВЕСОВ`, cat: 'wpn', icon: 'reload', cost: 10, req: 'seeker',
+    desc: `Ускоренная подготовка пилонов: сокращает перезарядку всех ракет, бомб и спецсистем на ${_tPct(_TS.pylon_reload.weapCdMul)}%.` },
+  { id: 'gun_cool',     name: 'ОХЛАЖДЕНИЕ ПУШКИ',  short: 'ПУШКА',  tag: `+${_tInv(_TS.gun_cool.gunCdMul)}% ТЕМП / +${_tPct(_TS.gun_cool.gunDmgMul)}% УРН`, cat: 'wpn', icon: 'guncool', cost: 10, req: 'pylon_reload',
+    desc: `Усиленный блок стволов с отводом тепла: +${_tInv(_TS.gun_cool.gunCdMul)}% темп, +${_tPct(_TS.gun_cool.gunDmgMul)}% урон, −${_tPct(_TS.gun_cool.gunHeatMul)}% нагрева и +${_tPct(_TS.gun_cool.gunCoolMul)}% охлаждение пушки.` }
 ];
 const TUNING_BY_ID = {};
 for (const m of TUNING_MODS) TUNING_BY_ID[m.id] = m;
@@ -572,9 +616,21 @@ const PROGRESSION = {
 /* ---- Aerodynamic constants & realistic km/h reference calibration ---- */
 const AERO_G = 9.8;
 const AERO_CRUISE = 32.0;
+const AC_REF_MAX = {
+  hp:   Math.max(...AIRCRAFT.map(a => a.hp || 100)),
+  kmh:  Math.max(...AIRCRAFT.map(a => a.maxKmh || 1650)),
+  agi:  Math.max(...AIRCRAFT.map(a => a.agility || 1.0)),
+  spin: Math.max(...AIRCRAFT.map(a => a.spinResist || 1.0))
+};
 for (const a of AIRCRAFT) {
   const baseCd = 8.2 / Math.max(0.75, a.topSpd * a.topSpd * 0.92);
   a.refMaxSpd = Math.min(70.0 * a.topSpd, AERO_CRUISE * Math.sqrt((15.4 + 16.8) * a.thrust / baseCd));
+  a.bars = {
+    spd: clamp(Math.round(a.maxKmh / AC_REF_MAX.kmh * 100), 8, 100),
+    agi: clamp(Math.round(((a.agility - 0.22) / Math.max(0.1, AC_REF_MAX.agi - 0.22)) * 99), 10, 100),
+    arm: clamp(Math.round(a.hp / AC_REF_MAX.hp * 100), 10, 100),
+    stb: clamp(Math.round((a.spinResist / AC_REF_MAX.spin) * 98), 10, 100)
+  };
 }
 
 /* ---- Centralized Combat Balance Table (Single source of truth for Game Logic, Encyclopedia & Guide) ---- */

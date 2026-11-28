@@ -61,7 +61,6 @@ function slotsLabel(n) {
 function weaponDmgLabel(w) {
   if (!w) return '';
   if (w.id === 'tls') return `${w.dmg}/ТИК`;
-  if (w.id === 'rktl') return `${w.dmg}×8`;
   if (w.cluster > 1) return `${w.dmg}×${w.cluster}`;
   if (w.salvo > 1) return `${w.dmg}×${w.salvo}`;
   if (w.count > 1) return `${w.dmg}×${w.count}`;
@@ -158,7 +157,7 @@ function cardLockOverlay(mode, label) {
 const HUD = {
   el: {}, menu: {}, ctrl: {}, hangar: {}, tree: {}, guide: {}, ency: {}, credits: {}, callsign: {},
   controlsOpen: false, controlsFrom: 'menu', settingsOpen: false,
-  hangarOpen: false, hangarSlot: 0, hangarModSlot: 0, hangarViewId: null,
+  hangarOpen: false, hangarMode: 'weap', hangarSlot: 0, hangarModSlot: 0, hangarViewId: null,
   treeOpen: false, treeTab: 'ac',
   guideOpen: false, guideTab: 'flight',
   encyOpen: false, encySide: 'enemy', encyCat: 'all', encyView: 'iso', encyQuery: '',
@@ -560,8 +559,14 @@ const HUD = {
         text = `${w.name} ПЕРЕЗАРЯДКА ${cd.toFixed(1)} С`;
         cls = 'wp-pill act dim';
       }
-    } else {
+    } else if (!PROGRESSION.unlockedWeap.length) {
       text = 'НЕТ ПОДВЕСОВ · ОТКРОЙТЕ МОДУЛИ В [★ ПРОКАЧКА]';
+      cls = 'wp-pill act dim';
+    } else if (l.some(Boolean)) {
+      text = 'СЛОТ ПУСТ · [1–5] ДРУГОЙ СЛОТ';
+      cls = 'wp-pill act dim';
+    } else {
+      text = 'БЕЗ ПОДВЕСОВ · ТОЛЬКО ПУШКА [ЛКМ]';
       cls = 'wp-pill act dim';
     }
 
@@ -585,7 +590,9 @@ const HUD = {
     if (!this.menu.root) return;
     if (this.menu.ctrlVal) this.menu.ctrlVal.textContent = `${CTRL_LABELS[GAME.ctrlMode]} · ГРАФИКА`;
     if (this.menu.hangarVal) {
-      this.menu.hangarVal.textContent = `${GAME.aircraft.name.split(' ')[0]} · ${slotsLabel(GAME.aircraft.slots)}`;
+      const acM = GAME.aircraft, eqCnt = GAME.loadout.filter(Boolean).length;
+      const loadTxt = eqCnt === 0 ? 'БЕЗ ПОДВЕСОВ' : eqCnt < acM.slots ? `${eqCnt}/${acM.slots} ПОДВ.` : slotsLabel(acM.slots);
+      this.menu.hangarVal.textContent = `${acM.name.split(' ')[0]} · ${loadTxt}`;
     }
     const reqXP = PROGRESSION.xpForNext(PROGRESSION.level);
     if (this.menu.mpLvl)  this.menu.mpLvl.textContent = `${PROGRESSION.displayName} · УРОВЕНЬ ${PROGRESSION.level}`;

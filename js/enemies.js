@@ -36,6 +36,12 @@ const ENEMY_TYPES = {
 const RIVAL_KEYS = Object.keys(ENEMY_TYPES).filter(k => ENEMY_TYPES[k].rival);
 const RIVAL_CALLSIGNS = ['КРИМСОН', 'СОЛ', 'СТРИГОН', 'ЖЁЛТЫЙ', 'ГЕЛЬБ', 'ВАЛЬКИРИЯ', 'ОБСИДИАН', 'СУВЕРЕН', 'ГОРГОНА', 'БУРЯ'];
 
+const COMBAT_RANGES = {
+  aa: 220, sam: 300, airMsl: 200,
+  rivalGun: 155, rivalMsl: 250,
+  bossAirSpec: 380, bossLaser: 300, bossSalvo: 420, bossGroundSpec: 450,
+  allyAirMsl: 220, allyGroundMsl: 380
+};
 const SEA_CELL = 40;       // 1 малая морская клетка сетки (40 ед.)
 const SHIP_MG_CELLS_MIN = 3, SHIP_MG_CELLS_MAX = 5;
 const SHIP_MG_CELLS_MAP = {
@@ -337,24 +343,24 @@ class EnemyForce extends Force {
   /* ---- Engagement radii metadata for all enemy types (used by Debug Range Visualizer) ---- */
   getRanges(e) {
     if (!e || !e.ty) return [];
-    const ty = e.ty, out = [];
+    const ty = e.ty, R = COMBAT_RANGES, out = [];
     if (ty.cls === 'sea') {
       out.push({ kind: 'mg', tag: 'ПЛМ', r: shipMgRange(e) });
-      if (ty.fires === 'missile') out.push({ kind: 'msl', tag: 'ЗРК', r: 300 });
-      if (ty.special) out.push({ kind: 'spec', tag: 'СПЕЦ', r: 450 });
+      if (ty.fires === 'missile') out.push({ kind: 'msl', tag: 'ЗРК', r: R.sam });
+      if (ty.special) out.push({ kind: 'spec', tag: 'СПЕЦ', r: R.bossGroundSpec });
     } else if (ty.cls === 'ground') {
-      if (ty.fires === 'guns' || ty.aa) out.push({ kind: 'aa', tag: 'ПВО', r: 220 });
-      if (ty.fires === 'missile') out.push({ kind: 'msl', tag: 'ЗРК', r: 300 });
-      if (ty.special) out.push({ kind: 'spec', tag: 'СПЕЦ', r: 450 });
+      if (ty.fires === 'guns' || ty.aa) out.push({ kind: 'aa', tag: 'ПВО', r: R.aa });
+      if (ty.fires === 'missile') out.push({ kind: 'msl', tag: 'ЗРК', r: R.sam });
+      if (ty.special) out.push({ kind: 'spec', tag: 'СПЕЦ', r: R.bossGroundSpec });
     } else {
       if (ty.ai === 'squad') {
-        out.push({ kind: 'gun', tag: 'ПУШ', r: 155 });
-        out.push({ kind: 'msl', tag: 'РАК', r: 250 });
+        out.push({ kind: 'gun', tag: 'ПУШ', r: R.rivalGun });
+        out.push({ kind: 'msl', tag: 'РАК', r: R.rivalMsl });
       } else if (ty.fires === 'missile') {
-        out.push({ kind: 'msl', tag: 'РАК', r: 200 });
+        out.push({ kind: 'msl', tag: 'РАК', r: R.airMsl });
       }
-      if (ty.special) out.push({ kind: 'spec', tag: 'СПЕЦ', r: ty.special === 'laser' ? 300 : 380 });
-      if (ty.special === 'nimbus' || ty.special === 'drones') out.push({ kind: 'msl', tag: 'ЗАЛП', r: 420 });
+      if (ty.special) out.push({ kind: 'spec', tag: 'СПЕЦ', r: ty.special === 'laser' ? R.bossLaser : R.bossAirSpec });
+      if (ty.special === 'nimbus' || ty.special === 'drones') out.push({ kind: 'msl', tag: 'ЗАЛП', r: R.bossSalvo });
     }
     return out;
   }
@@ -594,7 +600,7 @@ class EnemyForce extends Force {
       steerMul = e.ace ? 1.58 : 1.42;
 
       // Sustained machine-gun / autocannon tracer bursts while lined up on player's six!
-      if (CFG.enemyFire && e.t >= APPEAR_T && d > 22 && d < 155 && aim > 0.87 && e.gunCd <= 0 && !pl.maneuvering) {
+      if (CFG.enemyFire && e.t >= APPEAR_T && d > 22 && d < COMBAT_RANGES.rivalGun && aim > 0.87 && e.gunCd <= 0 && !pl.maneuvering) {
         e.gunCd = e.ace ? rand(0.16, 0.23) : rand(0.20, 0.30);
         const leadT = clamp(d / 145, 0.05, 1.15);
         _b.copy(t.pos);
@@ -671,7 +677,7 @@ class EnemyForce extends Force {
 
       const toTgt = _r.subVectors(t.pos, e.pos).normalize();
       const aim = pl.dir.dot(toTgt);
-      const inMslRange = d > 55 && d < 250 && aim > 0.84;
+      const inMslRange = d > 55 && d < COMBAT_RANGES.rivalMsl && aim > 0.84;
 
       // Level 3+ Rival Fighters have a 35% chance per opportunity to commit to a sustained 6-o'clock gun chase (impossible if player >2000 km/h)
       if (isPlay && t === p0 && !playerFast && e.type !== 'e_b2' && e.t >= APPEAR_T && e.tailGunCd <= 0 && !pl.maneuvering && d > 42 && d < 255) {
@@ -712,7 +718,7 @@ class EnemyForce extends Force {
 
       // Standard enemy missile lock-on & launch (NO player special weapons!)
       e.ready = inMslRange && e.cd <= 0 && !pl.maneuvering ? (e.ready || 0) + dt : 0;
-      e.noAim = inMslRange || d > 250 ? 0 : (e.noAim || 0) + dt;
+      e.noAim = inMslRange || d > COMBAT_RANGES.rivalMsl ? 0 : (e.noAim || 0) + dt;
 
       if (CFG.enemyFire && e.t >= APPEAR_T && e.ready > (e.ace ? 0.85 : 1.35)) {
         _e.copy(e.pos).addScaledVector(pl.dir, 3.0).addScaledVector(pl.up, -0.55);
@@ -824,7 +830,7 @@ class EnemyForce extends Force {
       for (let k = 0, shots = 0; k < L.length && shots < AA_MAX; k++) {
         const g = L[(k0 + k) % L.length];
         if (!g.alive || g.t < APPEAR_T || (g.ty.fires !== 'guns' && !g.ty.aa)) continue;
-        const aaMaxD = g.ty.cls === 'sea' ? shipMgRange(g) : 220;
+        const aaMaxD = g.ty.cls === 'sea' ? shipMgRange(g) : COMBAT_RANGES.aa;
         const f = this.nearestFriend(g.pos, aaMaxD); if (!f) continue;
         if (g.ty.cls === 'sea' && typeof GAME !== 'undefined' && GAME.state === 'play' && f === SQUAD.planes[0]) continue;
         shots++;
@@ -836,11 +842,11 @@ class EnemyForce extends Force {
     if (band === 'low' || this.fireT > 0) return;
     let s = null, ws = 0;
     for (const e of this.list) {
-      if (!e.alive || e.t < APPEAR_T || e.ty.fires !== 'missile' || e.ty.ai === 'squad' || e.cd > 0 || !this.nearestFriend(e.pos, e.plane ? 200 : 300)) continue;
+      if (!e.alive || e.t < APPEAR_T || e.ty.fires !== 'missile' || e.ty.ai === 'squad' || e.cd > 0 || !this.nearestFriend(e.pos, e.plane ? COMBAT_RANGES.airMsl : COMBAT_RANGES.sam)) continue;
       const w = e.plane ? 3 : 1; ws += w; if (Math.random() * ws < w) s = e;
     }
     if (!s) return;
-    const f = this.nearestFriend(s.pos, 300);
+    const f = this.nearestFriend(s.pos, s.plane ? COMBAT_RANGES.airMsl : COMBAT_RANGES.sam);
     if (!f) return;
     if (s.plane) { _r.subVectors(f.pos, s.pos).normalize(); if (s.plane.dir.dot(_r) < 0.5) return; _q.copy(s.pos).addScaledVector(s.plane.dir, 2); _r.copy(s.plane.dir); }
     else { _q.set(s.pos.x, s.ty.cls === 'sea' ? shipHullY(s) : s.pos.y + 2.4, s.pos.z); _r.subVectors(f.pos, _q).normalize(); _r.y = Math.max(_r.y, 0.4); _r.normalize(); }

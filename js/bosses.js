@@ -296,7 +296,7 @@ const BOSSES = {
     if (!AUD.fighting) return;
     for (const e of ENEMIES.list) {
       if (!e.alive || !e.ty.special || e.t < APPEAR_T || e.sp > 0) continue;
-      const f = ENEMIES.nearestFriend(e.pos, e.plane ? 380 : 450); if (!f) continue;
+      const f = ENEMIES.nearestFriend(e.pos, e.plane ? COMBAT_RANGES.bossAirSpec : COMBAT_RANGES.bossGroundSpec); if (!f) continue;
       if (this.special(e, f, band)) e.sp = rand(6, 10) * (e.ty.ai === 'ace' ? 0.7 : 1);
     }
   },
@@ -320,7 +320,7 @@ const BOSSES = {
         return true;
       case 'laser': {   // the ace: only with its nose on a plane, a beam just past it
         _bd.subVectors(f.pos, e.pos); const d = _bd.length();
-        if (d > 300 || e.plane.dir.dot(_bd.normalize()) < 0.7) return false;
+        if (d > COMBAT_RANGES.bossLaser || e.plane.dir.dot(_bd.normalize()) < 0.7) return false;
         return this.beam(e, false, f, _bd.set(rand(-1, 1), rand(0.1, 0.8), rand(-1, 1)), rand(9, 15), 0, 0.8);
       }
       case 'beam':   // Excalibur: from the top of the tower, a sweep across the flight, just over it
@@ -350,7 +350,7 @@ const BOSSES = {
   salvo(e, n) {
     let k = 0;
     for (const p of SQUAD.planes) {
-      if (k >= n || p.pos.distanceTo(e.pos) > 420) continue;
+      if (k >= n || p.pos.distanceTo(e.pos) > COMBAT_RANGES.bossSalvo) continue;
       bossPoint(e, rand(-1.5, 1.5), -0.3, rand(-0.5, 0.5), _bp); _bd.subVectors(p.pos, _bp).normalize();
       if (!MISSILES.fire({ p: _bp, d: _bd, speed: e.plane.speed + 6, target: p, hit: false, enemy: true })) break;
       GLOW.spawn(_bp, { c: PAL.enemy, s: 3, life: 0.3 }); SQUAD.threat(p); ENEMIES.missiles++; k++;
