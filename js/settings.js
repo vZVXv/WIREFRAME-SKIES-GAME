@@ -119,37 +119,45 @@
     {
       title: '✈ ПОЛЁТ И ТЯГА',
       items: [
-        ['Мышь',            'Прицел и наведение истребителя'],
-        ['A / D (← / →)',   'Крен (ручной манёвр / свободный крен)'],
-        ['W / S (↑ / ↓)',   'Тангаж (ручной манёвр)'],
-        ['Q / E',           'Рысканье (руль направления / выход из штопора)'],
-        ['Shift',           'Форсаж (135% тяги)'],
-        ['Ctrl / Z',        'Воздушный тормоз и сброс тяги'],
-        ['Колесо мыши',     'Плавная регулировка тяги']
+        { act: 'pitchUp',     label: 'Тангаж вверх (ручной манёвр)' },
+        { act: 'pitchDown',   label: 'Тангаж вниз (ручной манёвр)' },
+        { act: 'rollLeft',    label: 'Крен влево' },
+        { act: 'rollRight',   label: 'Крен вправо' },
+        { act: 'yawLeft',     label: 'Рысканье влево (выход из штопора)' },
+        { act: 'yawRight',    label: 'Рысканье вправо (выход из штопора)' },
+        { act: 'afterburner', label: 'Форсаж (135% тяги)' },
+        { act: 'airbrake',    label: 'Воздушный тормоз и сброс тяги' },
+        { fixed: 'Мышь / Колесо', label: 'Прицел и плавная регулировка тяги' }
       ]
     },
     {
       title: '🎯 ВООРУЖЕНИЕ И КАМЕРА СНАРЯДА',
       items: [
-        ['ЛКМ',             'Огонь из курсовой пушки (всегда активна)'],
-        ['1 – 5',           'Выбор доп. подвеса (от 1 до 5 слотов по модели)'],
-        ['ПКМ / F / Enter', 'Пуск выбранной ракеты / спецвооружения'],
-        ['Удерж. ПКМ',      'Камера на ракету + взрыв (включается автопилот)'],
-        ['Пробел',          'Сброс бомбы (только если выбран слот с бомбой)'],
-        ['Удерж. Пробел',   'Камера на бомбу + взрыв (включается автопилот)'],
-        ['X',               'Отстрел тепловых ловушек (ЛТЦ)']
+        { act: 'fireGun',     label: 'Огонь из курсовой пушки' },
+        { act: 'fireWeapon',  label: 'Пуск ракеты / спецвооружения (удерж. — камера)' },
+        { act: 'dropBomb',    label: 'Сброс бомбы (удерж. — камера бомбы)' },
+        { act: 'flares',      label: 'Отстрел тепловых ловушек (ЛТЦ)' },
+        { act: 'slot1',       label: 'Выбор подвеса — слот 1' },
+        { act: 'slot2',       label: 'Выбор подвеса — слот 2' },
+        { act: 'slot3',       label: 'Выбор подвеса — слот 3' },
+        { act: 'slot4',       label: 'Выбор подвеса — слот 4' },
+        { act: 'slot5',       label: 'Выбор подвеса — слот 5' }
       ]
     },
     {
-      title: '👁 ОБЗОР, КРЫЛО И ИНТЕРФЕЙС',
+      title: '👁 ПРИЦЕЛИВАНИЕ, ОБЗОР, КРЫЛО И ИНТЕРФЕЙС',
       items: [
-        ['TAB (зажать)',    'Круговое меню крыла (6 приказов + внешний круг формаций)'],
-        ['СКМ / T',         'Выбор цели под прицелом / смена цели'],
-        ['C',               'Переключение камеры (Погоня / Ближняя / Кабина / Тактика / Кино)'],
-        ['Alt / Ё (зажать)','Свободный обзор мышью вокруг самолёта / в кабине'],
-        ['V / Обзор + СКМ', 'Слежение за целью (камера ведёт цель взглядом)'],
-        ['M / G / N',       'Масштаб радара / Авиагоризонт / Звук вкл-выкл'],
-        ['Esc / P',         'Пауза · [F4] Дебаг-меню']
+        { act: 'lockAim',     label: 'Выбор цели под прицелом (ручной приоритет)' },
+        { act: 'cycleTarget', label: 'Смена цели по кругу (ручной приоритет)' },
+        { act: 'autoTarget',  label: 'Автозахват ближайшей цели (вкл/выкл · сброс ручной)' },
+        { act: 'wheel',       label: 'Круговое меню крыла (зажать)' },
+        { act: 'camera',      label: 'Переключение вида камеры' },
+        { act: 'freeLook',    label: 'Свободный обзор мышью (зажать)' },
+        { act: 'padlock',     label: 'Слежение за целью взглядом' },
+        { act: 'radar',       label: 'Масштаб радара' },
+        { act: 'horizon',     label: 'Авиагоризонт вкл/выкл' },
+        { act: 'mute',        label: 'Звук вкл/выкл' },
+        { act: 'pause',       label: 'Пауза (Esc работает всегда)' }
       ]
     }
   ];
@@ -240,7 +248,13 @@
     <div class="cfg-kgrp">
       <div class="cfg-kgrp-title">${g.title}</div>
       <div class="ctrl-keys">
-        ${g.items.map(([k, desc]) => `<div class="ctrl-key-row"><kbd>${k}</kbd><span>${desc}</span></div>`).join('')}
+        ${g.items.map(it => it.act
+          ? `<div class="ctrl-key-row is-bindable">
+               <button type="button" class="cfg-bind-btn" data-bind-act="${it.act}" title="ЛКМ — назначить · ПКМ — сбросить">---</button>
+               <span>${it.label}</span>
+             </div>`
+          : `<div class="ctrl-key-row"><kbd>${it.fixed}</kbd><span>${it.label}</span></div>`
+        ).join('')}
       </div>
     </div>
   `).join('');
@@ -347,6 +361,17 @@
                   <i></i>
                 </span>
               </label>
+
+              <label class="cfg-switch-row" for="cfgAutoTgt">
+                <span class="csw-text">
+                  <strong>Автозахват ближайшей цели</strong>
+                  <small>Сам выбирает врага ближе к прицелу; ручной выбор ставит на паузу до сбития цели</small>
+                </span>
+                <span class="cfg-switch">
+                  <input type="checkbox" id="cfgAutoTgt">
+                  <i></i>
+                </span>
+              </label>
             </div>
 
             <div class="cfg-box cfg-aimpad-box">
@@ -363,7 +388,11 @@
             </div>
           </div>
 
-          <div class="ctrl-sec">СХЕМА КЛАВИШ УПРАВЛЕНИЯ</div>
+          <div class="ctrl-sec cfg-bind-head">
+            <span>НАЗНАЧЕНИЕ КЛАВИШ (ЛКМ — ИЗМЕНИТЬ · ПКМ — СБРОС)</span>
+            <button type="button" class="hud-btn hangar-def-btn" id="cfgResetBinds">↺ СБРОСИТЬ КЛАВИШИ</button>
+          </div>
+          <div class="cfg-bind-note" id="cfgBindNote"></div>
           ${keyGroupsHtml}
         </div>
 
@@ -749,6 +778,109 @@
   sensIn.oninput  = () => { GAME.setMouseSens(+sensIn.value); syncAll(); };
   invChk.onchange = () => { if (typeof SFX !== 'undefined') SFX.click(); GAME.setInvertPitch(invChk.checked); syncAll(); };
 
+  const autoTgtChk = q('cfgAutoTgt');
+  autoTgtChk.onchange = () => { if (typeof SFX !== 'undefined') SFX.click(); GAME.setAutoTarget(autoTgtChk.checked); syncAll(); };
+
+  /* ---- Interactive Keybind Remapping (Keyboard & Mouse Buttons) ---- */
+  const bindBtns = Array.from(modal.querySelectorAll('.cfg-bind-btn[data-bind-act]'));
+  const bindNote = q('cfgBindNote');
+  const resetBindsBtn = q('cfgResetBinds');
+  let capturingAct = null, bindNoteT = 0;
+
+  function showBindNote(msg) {
+    if (!bindNote) return;
+    bindNote.textContent = msg || '';
+    bindNote.classList.toggle('on', !!msg);
+    clearTimeout(bindNoteT);
+    if (msg) bindNoteT = setTimeout(() => { bindNote.classList.remove('on'); }, 3200);
+  }
+
+  function cancelBindCapture() {
+    if (!capturingAct) return;
+    capturingAct = null;
+    syncBindsUI();
+  }
+
+  function syncBindsUI() {
+    if (typeof GAME === 'undefined' || !GAME.binds) return;
+    for (const b of bindBtns) {
+      const act = b.dataset.bindAct;
+      const isCap = capturingAct === act;
+      const code = GAME.binds[act] || DEFAULT_BINDS[act];
+      b.classList.toggle('listening', isCap);
+      b.classList.toggle('modified', !isCap && code !== DEFAULT_BINDS[act]);
+      b.textContent = isCap ? 'НАЖМИТЕ КЛАВИШУ...' : keyCodeLabel(code, false);
+    }
+  }
+
+  function finishCapture(code) {
+    if (!capturingAct || typeof GAME === 'undefined') return;
+    const act = capturingAct;
+    capturingAct = null;
+    if (code === 'Escape') {
+      if (typeof SFX !== 'undefined') SFX.click();
+      showBindNote('НАЗНАЧЕНИЕ ОТМЕНЕНО');
+      syncBindsUI();
+      return;
+    }
+    if (code === 'F4') {
+      if (typeof SFX !== 'undefined') SFX.warn();
+      showBindNote('⚠ КЛАВИША [F4] ЗАРЕЗЕРВИРОВАНА');
+      syncBindsUI();
+      return;
+    }
+    const swapped = GAME.setKeybind(act, code);
+    if (typeof SFX !== 'undefined') SFX.unlockNode();
+    const lbl = keyCodeLabel(code, false);
+    showBindNote(swapped ? `✓ НАЗНАЧЕНО [${lbl}] (ОБМЕН КОНФЛИКТУЮЩЕЙ КЛАВИШИ)` : `✓ КЛАВИША НАЗНАЧЕНА: [${lbl}]`);
+    syncBindsUI();
+  }
+
+  for (const b of bindBtns) {
+    b.onclick = e => {
+      e.stopPropagation();
+      if (capturingAct) return;
+      if (typeof SFX !== 'undefined') SFX.click();
+      capturingAct = b.dataset.bindAct;
+      showBindNote('НАЖМИТЕ ЛЮБУЮ КЛАВИШУ ИЛИ КНОПКУ МЫШИ · [ESC] ОТМЕНА');
+      syncBindsUI();
+    };
+    b.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (capturingAct) { cancelBindCapture(); return; }
+      if (typeof GAME !== 'undefined') {
+        if (typeof SFX !== 'undefined') SFX.click();
+        GAME.resetKeybinds(b.dataset.bindAct);
+        showBindNote(`↺ ВОЗВРАЩЕНА КЛАВИША ПО УМОЛЧАНИЮ: [${GAME.keyLbl(b.dataset.bindAct)}]`);
+      }
+    });
+  }
+
+  resetBindsBtn.onclick = e => {
+    e.stopPropagation();
+    cancelBindCapture();
+    if (typeof SFX !== 'undefined') SFX.click();
+    if (typeof GAME !== 'undefined') GAME.resetKeybinds();
+    showBindNote('↺ ВСЕ КЛАВИШИ ВОССТАНОВЛЕНЫ ПО УМОЛЧАНИЮ');
+  };
+
+  window.addEventListener('keydown', e => {
+    if (!capturingAct) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    finishCapture(e.code);
+  }, true);
+
+  window.addEventListener('mousedown', e => {
+    if (!capturingAct) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    finishCapture(`Mouse${e.button}`);
+  }, true);
+
   if (aimPad && aimDot) {
     aimPad.addEventListener('mousemove', e => {
       const r = aimPad.getBoundingClientRect();
@@ -1020,7 +1152,7 @@
     try { localStorage.removeItem(GFX_KEY); } catch (e) {}
     CFG.graphics = 'high'; CFG.labels = true; CFG.dropLines = true; CFG.allies = true;
     CFG.trail = 14; CFG.density = 100; CFG.squad = 'СТРАЙДЕР';
-    if (typeof GAME !== 'undefined') { GAME.setCtrlMode('mouse_expert'); GAME.setMouseSens(100); GAME.setInvertPitch(false); GAME.camIdx = 0; }
+    if (typeof GAME !== 'undefined') { GAME.setCtrlMode('mouse_expert'); GAME.setMouseSens(100); GAME.setInvertPitch(false); GAME.setAutoTarget(true); GAME.resetKeybinds(); GAME.camIdx = 0; }
     if (typeof HUD !== 'undefined') { HUD.showHorizon = true; HUD.radarIdx = 1; HUD.updateBadges(); }
     if (typeof SFX !== 'undefined') { SFX.setMuted(false); SFX.setVolume(0.85); SFX.setEngineVol(0.80); SFX.unlockNode(); }
     applyColorMap(DEFAULT_COLORS);
@@ -1058,6 +1190,8 @@
       sensVal.textContent = `${GAME.mouseSens}%`;
       setRangeFill(sensIn);
       invChk.checked = GAME.invertPitch;
+      autoTgtChk.checked = !!GAME.autoTarget;
+      syncBindsUI();
     }
     // Graphics & HUD
     const isLow = CFG.graphics === 'low';
@@ -1135,6 +1269,7 @@
   }
 
   function closeSettings(silent) {
+    cancelBindCapture();
     const wasOpen = modal.classList.contains('on');
     modal.classList.remove('on', 'open');
     if (typeof HUD !== 'undefined') HUD.settingsOpen = false;
@@ -1143,8 +1278,9 @@
       if (openedFrom === 'menu' && GAME.state === 'menu' && HUD.menu && HUD.menu.root) {
         HUD.menu.root.classList.remove('hide');
         HUD.updateMenu();
-      } else if (openedFrom === 'pause' && GAME.state === 'play' && GAME.paused) {
-        HUD.showModal('ПАУЗА', false);
+      } else if (openedFrom === 'pause' && GAME.state === 'play') {
+        if (!GAME.alive) HUD.showModal('БОРТ УНИЧТОЖЕН', true);
+        else if (GAME.paused) HUD.showModal('ПАУЗА', false);
       }
     }
   }
@@ -1156,6 +1292,7 @@
     open: openSettings,
     close: closeSettings,
     isOpen: () => modal.classList.contains('on'),
+    isCapturing: () => !!capturingAct,
     sync: syncAll
   };
   window.syncControlSettingsUI = syncAll;

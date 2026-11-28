@@ -446,7 +446,8 @@ const HUD = {
   syncWeaponBar() {
     if (!this.el.wSlots) return;
     const ac = GAME.aircraft, l = GAME.loadout;
-    if (this.el.wpGun) this.el.wpGun.textContent = `[ЛКМ] ${ac.gun.short}`;
+    const kGun = GAME.keyLbl('fireGun'), kWpn = GAME.keyLbl('fireWeapon'), kBmb = GAME.keyLbl('dropBomb', true);
+    if (this.el.wpGun) this.el.wpGun.textContent = `[${kGun}] ${ac.gun.short}`;
     for (let i = 0; i < 5; i++) {
       const s = this.el.wSlots[i];
       const show = i < ac.slots;
@@ -456,7 +457,9 @@ const HUD = {
       const w = wid ? (WEAPON_BY_ID[wid] || null) : null;
       s.ico.innerHTML = weaponIconSVG(w ? w.icon : 'empty');
       s.name.textContent = w ? w.name : 'ПУСТО';
-      s.key.textContent = !w ? '---' : w.cat === 'bomb' ? 'ПРБ' : 'ПКМ';
+      s.key.textContent = !w ? '---' : w.cat === 'bomb' ? kBmb : kWpn;
+      const numEl = s.el.querySelector('.ws-num');
+      if (numEl) numEl.textContent = GAME.keyLbl('slot' + (i + 1), true);
       s.el.classList.toggle('active', GAME.activeSlot === i);
       s.el.classList.toggle('bomb', !!(w && w.cat === 'bomb'));
       s.el.classList.toggle('empty', !w);
@@ -485,7 +488,8 @@ const HUD = {
       const gOh = !!GAME.gunOverheated;
       const gHot = !gOh && gh >= 0.65;
       const gShort = ac.gun.short;
-      const gTxt = gOh ? `⚠ ${gShort} ПЕРЕГРЕВ ${ghPct}%` : gHot ? `[ЛКМ] ${gShort} · ${ghPct}%` : `[ЛКМ] ${gShort}`;
+      const kGunL = GAME.keyLbl('fireGun');
+      const gTxt = gOh ? `⚠ ${gShort} ПЕРЕГРЕВ ${ghPct}%` : gHot ? `[${kGunL}] ${gShort} · ${ghPct}%` : `[${kGunL}] ${gShort}`;
       const gCls = gOh ? 'wp-pill gun overheat' : gHot ? 'wp-pill gun hot' : 'wp-pill gun';
       const ghCss = `${ghPct}%`;
       if (D.wpGunTxt !== gTxt) { D.wpGunTxt = gTxt; this.el.wpGun.textContent = gTxt; }
@@ -510,17 +514,18 @@ const HUD = {
     const bombFlying = !!(GAME.lastBomb && GAME.lastBomb.on);
     const mslFlying  = !!(GAME.lastMissile && GAME.lastMissile.on);
 
+    const kB = GAME.keyLbl('dropBomb'), kW = GAME.keyLbl('fireWeapon'), kL = GAME.keyLbl('lockAim'), kG = GAME.keyLbl('fireGun');
     let text = '', cls = 'wp-pill act';
     if (GAME.ordCam.active) {
-      const k = GAME.ordCam.type === 'bomb' ? 'ПРОБЕЛ' : 'ПКМ';
+      const k = GAME.ordCam.type === 'bomb' ? kB : kW;
       text = `ОТПУСТИ [${k}] ДЛЯ ВОЗВРАТА В КАБИНУ`;
       cls = 'wp-pill act pulse';
     } else if (w && w.cat === 'bomb') {
       if (cd <= 0) {
-        text = `[ПРОБЕЛ] СБРОС ${w.name} · УДЕРЖ. [ПРОБЕЛ] КАМЕРА`;
+        text = `[${kB}] СБРОС ${w.name} · УДЕРЖ. [${kB}] КАМЕРА`;
         cls = 'wp-pill act bomb-rdy';
       } else if (bombFlying) {
-        text = `◎ УДЕРЖ. [ПРОБЕЛ] — КАМЕРА БОМБЫ (${GAME.lastBombName})`;
+        text = `◎ УДЕРЖ. [${kB}] — КАМЕРА БОМБЫ (${GAME.lastBombName})`;
         cls = 'wp-pill act pulse';
       } else {
         text = `${w.name} ПЕРЕЗАРЯДКА ${cd.toFixed(1)} С`;
@@ -528,16 +533,16 @@ const HUD = {
       }
     } else if (w && w.guided) {
       if (GAME.locked && cd <= 0) {
-        text = `◆ [ПКМ] ПУСК ${w.name} · УДЕРЖ. [ПКМ] КАМЕРА`;
+        text = `◆ [${kW}] ПУСК ${w.name} · УДЕРЖ. [${kW}] КАМЕРА`;
         cls = 'wp-pill act lock-rdy';
       } else if (mslFlying && cd > 0) {
-        text = `◎ УДЕРЖ. [ПКМ] — КАМЕРА РАКЕТЫ (${GAME.lastMissileName})`;
+        text = `◎ УДЕРЖ. [${kW}] — КАМЕРА РАКЕТЫ (${GAME.lastMissileName})`;
         cls = 'wp-pill act pulse';
       } else if (GAME.lockProgress > 0.02) {
         text = `ЗАХВАТ ГСН ${Math.round(GAME.lockProgress * 100)}% — ДЕРЖИ ЦЕЛЬ`;
         cls = 'wp-pill act seek';
       } else if (!GAME.target) {
-        text = `[СКМ] ВЫБРАТЬ ЦЕЛЬ ДЛЯ ${w.name}`;
+        text = `[${kL}] ВЫБРАТЬ ЦЕЛЬ ДЛЯ ${w.name}`;
         cls = 'wp-pill act dim';
       } else if (cd > 0) {
         text = `${w.name} ПЕРЕЗАРЯДКА ${cd.toFixed(1)} С`;
@@ -549,11 +554,11 @@ const HUD = {
     } else if (w) {
       if (cd <= 0) {
         text = w.id === 'rktl'
-          ? `[ПКМ] ЗАЛП ${w.name} · УДЕРЖ. [ПКМ] КАМЕРА`
-          : `[ПКМ] АКТИВИРОВАТЬ ${w.name}`;
+          ? `[${kW}] ЗАЛП ${w.name} · УДЕРЖ. [${kW}] КАМЕРА`
+          : `[${kW}] АКТИВИРОВАТЬ ${w.name}`;
         cls = 'wp-pill act ready';
       } else if (mslFlying && w.id === 'rktl') {
-        text = `◎ УДЕРЖ. [ПКМ] — КАМЕРА НАР`;
+        text = `◎ УДЕРЖ. [${kW}] — КАМЕРА НАР`;
         cls = 'wp-pill act pulse';
       } else {
         text = `${w.name} ПЕРЕЗАРЯДКА ${cd.toFixed(1)} С`;
@@ -566,7 +571,7 @@ const HUD = {
       text = 'СЛОТ ПУСТ · [1–5] ДРУГОЙ СЛОТ';
       cls = 'wp-pill act dim';
     } else {
-      text = 'БЕЗ ПОДВЕСОВ · ТОЛЬКО ПУШКА [ЛКМ]';
+      text = `БЕЗ ПОДВЕСОВ · ТОЛЬКО ПУШКА [${kG}]`;
       cls = 'wp-pill act dim';
     }
 
@@ -617,18 +622,19 @@ const HUD = {
     this.el.badges.innerHTML = `
       <span class="hud-badge">${GAME.aircraft.name.split(' ')[0]}</span>
       ${GAME.activeTuning.some(Boolean) ? `<span class="hud-badge" style="border-color:rgba(255,230,160,.65);color:#ffe6a0">⚙ ${GAME.activeTuning.filter(Boolean).map(id => TUNING_BY_ID[id].short).join(' · ')}</span>` : ''}
-      <span class="hud-badge">${(SQUAD.order === 'form' || SQUAD.order === 'escort') ? `[TAB] КРЫЛО: ${ordTxt} · ${fmtTxt}` : `[TAB] КРЫЛО: ${ordTxt}`}</span>
-      <span class="hud-badge">[C] КАМЕРА: ${CAM_LABELS[GAME.camMode]}</span>
-      ${GAME.padlock ? '<span class="hud-badge" style="border-color:#ffe6a0;color:#ffe6a0">[V] СЛЕЖЕНИЕ</span>' : ''}
+      <span class="hud-badge">${(SQUAD.order === 'form' || SQUAD.order === 'escort') ? `[${GAME.keyLbl('wheel')}] КРЫЛО: ${ordTxt} · ${fmtTxt}` : `[${GAME.keyLbl('wheel')}] КРЫЛО: ${ordTxt}`}</span>
+      <span class="hud-badge">[${GAME.keyLbl('camera')}] КАМЕРА: ${CAM_LABELS[GAME.camMode]}</span>
+      <span class="hud-badge"${GAME.autoTarget && GAME.autoTargetManual ? ' style="border-color:#ffe6a0;color:#ffe6a0"' : !GAME.autoTarget ? ' style="opacity:.62"' : ''}>[${GAME.keyLbl('autoTarget')}] АВТОЦЕЛЬ: ${GAME.autoTarget ? (GAME.autoTargetManual ? 'РУЧН.' : 'ВКЛ') : 'ВЫКЛ'}</span>
+      ${GAME.padlock ? `<span class="hud-badge" style="border-color:#ffe6a0;color:#ffe6a0">[${GAME.keyLbl('padlock')}] СЛЕЖЕНИЕ</span>` : ''}
       <span class="hud-badge"${wxStyle}>ПОГОДА: ${wx}</span>
-      <span class="hud-badge">[N] ЗВУК: ${SFX.muted ? 'ВЫКЛ' : 'ВКЛ'}</span>
+      <span class="hud-badge">[${GAME.keyLbl('mute')}] ЗВУК: ${SFX.muted ? 'ВЫКЛ' : 'ВКЛ'}</span>
       ${GAME.godMode ? '<span class="hud-badge" style="border-color:#ffe6a0;color:#ffe6a0">БЕССМ.</span>' : ''}
       ${GAME.noCooldown ? '<span class="hud-badge" style="border-color:#ffe6a0;color:#ffe6a0">БЕЗ КД</span>' : ''}
       ${GAME.debugRanges ? '<span class="hud-badge" style="border-color:#ffe6a0;color:#ffe6a0">РАДИУСЫ</span>' : ''}
       ${GAME.debugChunks ? '<span class="hud-badge" style="border-color:#4fd4ff;color:#4fd4ff">ЧАНКИ</span>' : ''}
       ${PROGRESSION.tempMode ? '<span class="hud-badge" style="border-color:#ffe6a0;color:#ffe6a0">ДЕБАГ-ПРОФИЛЬ</span>' : ''}
     `;
-    if (this.el.radarTag) this.el.radarTag.textContent = `[M] РАДАР ${(this.radarRange / 100).toFixed(1)} КМ`;
+    if (this.el.radarTag) this.el.radarTag.textContent = `[${GAME.keyLbl('radar')}] РАДАР ${(this.radarRange / 100).toFixed(1)} КМ`;
   },
 
   cycleRadar() {
@@ -749,9 +755,9 @@ const HUD = {
       } else if (showTakeover) {
         ordTxt = `◎ АВТОПИЛОТ: ВЫРАВНИВАНИЕ БОРТА · ПЕРЕДАЧА УПРАВЛЕНИЯ...`;
       } else if (showFree) {
-        ordTxt = `◎ СВОБОДНЫЙ ОБЗОР [ALT / Ё] · [СКМ] СЛЕЖЕНИЕ ЗА ЦЕЛЬЮ`;
+        ordTxt = `◎ СВОБОДНЫЙ ОБЗОР [${GAME.keyLbl('freeLook')}] · [${GAME.keyLbl('lockAim')}] СЛЕЖЕНИЕ ЗА ЦЕЛЬЮ`;
       } else if (showPad) {
-        ordTxt = `◎ СЛЕЖЕНИЕ [V]: ${GAME.target.name} · [V] ОТМЕНА`;
+        ordTxt = `◎ СЛЕЖЕНИЕ [${GAME.keyLbl('padlock')}]: ${GAME.target.name} · [${GAME.keyLbl('padlock')}] ОТМЕНА`;
       } else if (showCorr) {
         const c = GAME.corridor;
         ordTxt = `◈ КОРИДОР УХОДА [${c.idx}/${c.total}] · ${c.style} · ${Math.max(0, c.life).toFixed(1)} С`;
@@ -781,11 +787,11 @@ const HUD = {
           ? '⚠ ПОТЕРЯ СОЗНАНИЯ — ВИРАЖ >2000 КМ/Ч!'
           : '⚠ ПОТЕРЯ СОЗНАНИЯ — СНИЗЬ ПЕРЕГРУЗКУ!';
     } else if (GAME.alive && GAME.inSpin && !GAME.ordCam.active) {
-      const oppKey = GAME.spinDir > 0 ? '[Q]' : '[E]';
+      const oppKey = `[${GAME.keyLbl(GAME.spinDir > 0 ? 'yawLeft' : 'yawRight')}]`;
       const dirTxt = GAME.spinDir > 0 ? '► ПРАВЫЙ' : '◄ ЛЕВЫЙ';
-      warnTxt = `⚠ ШТОПОР ${dirTxt} — ЖМИ ${oppKey} + [S] НОС ВНИЗ + [SHIFT]`;
+      warnTxt = `⚠ ШТОПОР ${dirTxt} — ЖМИ ${oppKey} + [${GAME.keyLbl('pitchDown')}] НОС ВНИЗ + [${GAME.keyLbl('afterburner')}]`;
     } else if (GAME.threatCount > 0) {
-      warnTxt = `⚠ РАКЕТА НА ХВОСТЕ (${GAME.threatCount}) — ЖМИ [X] ЛОВУШКИ!`;
+      warnTxt = `⚠ РАКЕТА НА ХВОСТЕ (${GAME.threatCount}) — ЖМИ [${GAME.keyLbl('flares')}] ЛОВУШКИ!`;
     } else if (GAME.alive && GAME.tailThreat > 0 && !GAME.ordCam.active) {
       warnTxt = `⚠ НА ХВОСТЕ: ${GAME.tailHunterName || 'ИСТРЕБИТЕЛЬ'} — ОГОНЬ ИЗ ПУШКИ!`;
     } else if (pullUp) {
@@ -1123,9 +1129,10 @@ const HUD = {
     // 5. BOTTOM MICRO-HINT
     ctx.fillStyle = G_DIM;
     ctx.font = '600 10px "Bahnschrift", Consolas, monospace';
+    const kWh = GAME.keyLbl('wheel');
     const hintTxt = GAME.wheelOuterOpen
-      ? 'ВЫВЕДИ КУРСОР НА ВНЕШНИЙ КРУГ ДЛЯ ФОРМАЦИИ · ОТПУСТИ [TAB] · [ПКМ] ОТМЕНА'
-      : 'НАВЕДИ НА «СТРОЙ» ДЛЯ ВТОРОГО КРУГА ФОРМАЦИЙ · ОТПУСТИ [TAB] · [ПКМ] ОТМЕНА';
+      ? `ВЫВЕДИ КУРСОР НА ВНЕШНИЙ КРУГ ДЛЯ ФОРМАЦИИ · ОТПУСТИ [${kWh}] · [ПКМ] ОТМЕНА`
+      : `НАВЕДИ НА «СТРОЙ» ДЛЯ ВТОРОГО КРУГА ФОРМАЦИЙ · ОТПУСТИ [${kWh}] · [ПКМ] ОТМЕНА`;
     ctx.fillText(hintTxt, cx, cy + bgR + 14);
 
     ctx.restore();
@@ -1649,13 +1656,14 @@ const HUD = {
       const flrMax = GAME.getTuningBonuses().flareMax;
       const flrCh = GAME.flareCharges;
       const flrRdy = flrCh > 0;
+      const kFlr = GAME.keyLbl('flares');
       const flrTxt = flrMax > 1
-        ? (flrCh >= flrMax ? `[X] ЛТЦ ${flrCh}/${flrMax}` : `[X] ЛТЦ ${flrCh}/${flrMax} ${GAME.flareCd.toFixed(1)}С`)
-        : `[X] ЛТЦ ${flrRdy ? 'ГОТ' : GAME.flareCd.toFixed(1) + 'С'}`;
+        ? (flrCh >= flrMax ? `[${kFlr}] ЛТЦ ${flrCh}/${flrMax}` : `[${kFlr}] ЛТЦ ${flrCh}/${flrMax} ${GAME.flareCd.toFixed(1)}С`)
+        : `[${kFlr}] ЛТЦ ${flrRdy ? 'ГОТ' : GAME.flareCd.toFixed(1) + 'С'}`;
       ctx.fillStyle = flrRdy ? G : G_DIM;      ctx.fillText(flrTxt, rx, ry + lh * 2 + 2);
 
       ctx.fillStyle = t ? (GAME.locked ? WARN : G) : G_DIM;
-      ctx.fillText(t ? `${(tDist / 100).toFixed(1)} КМ ${t.name}` : '[СКМ] НЕТ ЦЕЛИ', rx, ry + lh * 3 + 4);
+      ctx.fillText(t ? `${(tDist / 100).toFixed(1)} КМ ${t.name}` : `[${GAME.keyLbl('lockAim')}] НЕТ ЦЕЛИ`, rx, ry + lh * 3 + 4);
 
       const mm = String(Math.floor(GAME.runT / 60)).padStart(2, '0');
       const ss = String(Math.floor(GAME.runT % 60)).padStart(2, '0');
@@ -1725,7 +1733,7 @@ const HUD = {
             ctx.beginPath(); ctx.arc(ix, iy, 11, 0, TAU); ctx.stroke();
             ctx.beginPath(); ctx.arc(ix, iy, 2.0, 0, TAU); ctx.fill();
             ctx.font = HUD_FONT_SM; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-            ctx.fillText(`СБРОС [ПРОБЕЛ] · ${GAME.ccip.time.toFixed(1)} С`, ix + 15, iy);
+            ctx.fillText(`СБРОС [${GAME.keyLbl('dropBomb')}] · ${GAME.ccip.time.toFixed(1)} С`, ix + 15, iy);
             ctx.restore();
           }
         }
@@ -2213,7 +2221,7 @@ const HUD = {
         ctx.font = '700 10.5px "Bahnschrift", Consolas, monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         if (GAME.threatCount > 0) {
           ctx.fillStyle = blinkM ? WARN : '#ffffff';
-          ctx.fillText(`⚠ РАКЕТА (${GAME.threatCount}) · [X]`, SW * 0.5, SH - 11);
+          ctx.fillText(`⚠ РАКЕТА (${GAME.threatCount}) · [${GAME.keyLbl('flares')}]`, SW * 0.5, SH - 11);
         } else if (GAME.tailThreat > 0) {
           ctx.fillStyle = blinkM ? WARN : AMBER;
           ctx.fillText(GAME.corridor.active ? `◈ КОРИДОР ${GAME.corridor.idx}/${GAME.corridor.total} · ${GAME.corridor.life.toFixed(1)}С` : '⚠ ВРАГ НА ХВОСТЕ!', SW * 0.5, SH - 11);
@@ -2257,7 +2265,7 @@ const HUD = {
         ctx.fillText(`${(this.radarRange / 100).toFixed(1)}КМ`, S - 5, 4);
         ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
         ctx.fillStyle = G_DIM;
-        ctx.fillText('[M] МАСШТ', 5, S - 3);
+        ctx.fillText(`[${GAME.keyLbl('radar')}] МАСШТ`, 5, S - 3);
         if (GAME.tailThreat > 0) {
           ctx.textAlign = 'right';
           ctx.fillStyle = (Math.floor(T * 6) % 2) === 0 ? WARN : '#ffffff';

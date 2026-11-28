@@ -343,8 +343,9 @@ Object.assign(HUD, {
     if (silent) return;
     if (GAME.state === 'play') {
       GAME.paused = this.debugWasPaused;
-      if (GAME.paused) this.showModal('ПАУЗА', false);
-      else if (GAME.alive) GAME.requestLock();
+      if (!GAME.alive) this.showModal('БОРТ УНИЧТОЖЕН', true);
+      else if (GAME.paused) this.showModal('ПАУЗА', false);
+      else GAME.requestLock();
     }
   },
 
@@ -379,8 +380,9 @@ Object.assign(HUD, {
     if (silent) return;
     if (GAME.state === 'play') {
       GAME.paused = this.debugWasPaused;
-      if (GAME.paused) this.showModal('ПАУЗА', false);
-      else if (GAME.alive) GAME.requestLock();
+      if (!GAME.alive) this.showModal('БОРТ УНИЧТОЖЕН', true);
+      else if (GAME.paused) this.showModal('ПАУЗА', false);
+      else GAME.requestLock();
     }
   },
 

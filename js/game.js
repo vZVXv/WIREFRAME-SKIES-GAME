@@ -1,5 +1,90 @@
 'use strict';
 /* ===== Core Game Controller: Flight Aerodynamics, Input, Weapons, Combat, Ordnance Cam & Loop ===== */
+/* ===== Rebindable Controls Schema & Key Label Formatter (Keyboard + Mouse Buttons) ===== */
+const DEFAULT_BINDS = {
+  pitchUp:     'KeyW',
+  pitchDown:   'KeyS',
+  rollLeft:    'KeyA',
+  rollRight:   'KeyD',
+  yawLeft:     'KeyQ',
+  yawRight:    'KeyE',
+  afterburner: 'ShiftLeft',
+  airbrake:    'ControlLeft',
+  fireGun:     'Mouse0',
+  fireWeapon:  'Mouse2',
+  dropBomb:    'Space',
+  flares:      'KeyX',
+  slot1:       'Digit1',
+  slot2:       'Digit2',
+  slot3:       'Digit3',
+  slot4:       'Digit4',
+  slot5:       'Digit5',
+  lockAim:     'Mouse1',
+  cycleTarget: 'KeyT',
+  autoTarget:  'KeyY',
+  wheel:       'Tab',
+  camera:      'KeyC',
+  freeLook:    'AltLeft',
+  padlock:     'KeyV',
+  radar:       'KeyM',
+  horizon:     'KeyG',
+  mute:        'KeyN',
+  pause:       'KeyP'
+};
+const BIND_ALIASES = {
+  pitchUp:     ['ArrowUp'],
+  pitchDown:   ['ArrowDown'],
+  rollLeft:    ['ArrowLeft'],
+  rollRight:   ['ArrowRight'],
+  afterburner: ['ShiftRight'],
+  airbrake:    ['ControlRight', 'KeyZ'],
+  fireWeapon:  ['KeyF', 'Enter'],
+  freeLook:    ['AltRight', 'Backquote']
+};
+function keyCodeLabel(code, shortMode) {
+  if (!code) return '---';
+  if (code === 'Mouse0') return 'ЛКМ';
+  if (code === 'Mouse1') return 'СКМ';
+  if (code === 'Mouse2') return 'ПКМ';
+  if (code === 'Mouse3') return 'БОК.1';
+  if (code === 'Mouse4') return 'БОК.2';
+  if (code === 'Space') return shortMode ? 'ПРБ' : 'ПРОБЕЛ';
+  if (code === 'ShiftLeft') return 'SHIFT';
+  if (code === 'ShiftRight') return 'R-SHIFT';
+  if (code === 'ControlLeft') return 'CTRL';
+  if (code === 'ControlRight') return 'R-CTRL';
+  if (code === 'AltLeft') return 'ALT';
+  if (code === 'AltRight') return 'R-ALT';
+  if (code === 'Tab') return 'TAB';
+  if (code === 'Enter' || code === 'NumpadEnter') return 'ENTER';
+  if (code === 'Backquote') return 'Ё';
+  if (code === 'Escape') return 'ESC';
+  if (code === 'Backspace') return 'BKSP';
+  if (code === 'CapsLock') return 'CAPS';
+  if (code === 'Delete') return 'DEL';
+  if (code === 'Insert') return 'INS';
+  if (code === 'PageUp') return 'PGUP';
+  if (code === 'PageDown') return 'PGDN';
+  if (code === 'ArrowUp') return '↑';
+  if (code === 'ArrowDown') return '↓';
+  if (code === 'ArrowLeft') return '←';
+  if (code === 'ArrowRight') return '→';
+  if (code === 'BracketLeft') return '[';
+  if (code === 'BracketRight') return ']';
+  if (code === 'Minus') return '-';
+  if (code === 'Equal') return '=';
+  if (code === 'Comma') return ',';
+  if (code === 'Period') return '.';
+  if (code === 'Slash') return '/';
+  if (code === 'Backslash') return '\\';
+  if (code === 'Semicolon') return ';';
+  if (code === 'Quote') return "'";
+  if (code.startsWith('Key') && code.length === 4) return code[3];
+  if (code.startsWith('Digit') && code.length === 6) return code[5];
+  if (code.startsWith('Numpad')) return 'NUM' + code.slice(6);
+  return code.toUpperCase();
+}
+
 /* ===== Main Playable Game Controller ===== */
 const GAME = {
   state: window.wallpaperRegisterAudioListener || new URLSearchParams(location.search).get('autopilot') === '1' ? 'wallpaper' : 'menu',
@@ -11,6 +96,10 @@ const GAME = {
   ctrlIdx: 0, get ctrlMode() { return CTRL_MODES[this.ctrlIdx]; },
   invertPitch: false,
   mouseSens: 100,
+  autoTarget: true,
+  autoTargetManual: false,
+  autoTargetSwitchCd: 0,
+  binds: Object.assign({}, DEFAULT_BINDS),
 
   // Hangar: 12 Aircraft + Per-Aircraft Loadouts (1..5 weapon slots) + 3 Passive Tuning Slots
   acIdx: 0, // F-16C Viper (starter unlocked)
@@ -464,7 +553,7 @@ const GAME = {
     this.padlock = true;
     this.freeLook = false; this.freeYaw = 0; this.freePitch = 0;
     SFX.padlock(true);
-    this.flashWeapHint(`◎ СЛЕЖЕНИЕ [V]: ${this.target.name}`, false);
+    this.flashWeapHint(`◎ СЛЕЖЕНИЕ [${this.keyLbl('padlock')}]: ${this.target.name}`, false);
     HUD.updateBadges();
   },
 
@@ -507,15 +596,116 @@ const GAME = {
       }
       if (typeof s.invertPitch === 'boolean') this.invertPitch = s.invertPitch;
       if (typeof s.mouseSens === 'number' && Number.isFinite(s.mouseSens)) this.mouseSens = clamp(Math.round(s.mouseSens), 40, 220);
+      if (typeof s.autoTarget === 'boolean') this.autoTarget = s.autoTarget;
+      this.binds = Object.assign({}, DEFAULT_BINDS);
+      if (s.binds && typeof s.binds === 'object') {
+        for (const act in DEFAULT_BINDS) {
+          const val = s.binds[act];
+          if (typeof val === 'string' && val.length > 0 && val !== 'Escape' && val !== 'F4') {
+            this.binds[act] = val;
+          }
+        }
+      }
     } catch (e) {}
   },
 
   saveControlPrefs() {
     try {
       localStorage.setItem(CTRL_KEY, JSON.stringify({
-        mode: this.ctrlMode, invertPitch: this.invertPitch, mouseSens: this.mouseSens
+        mode: this.ctrlMode, invertPitch: this.invertPitch, mouseSens: this.mouseSens,
+        autoTarget: this.autoTarget, binds: this.binds
       }));
     } catch (e) {}
+  },
+
+  isCodeBound(code) {
+    for (const act in this.binds) if (this.binds[act] === code) return true;
+    return false;
+  },
+
+  isActionCode(act, code) {
+    const prim = this.binds[act] || DEFAULT_BINDS[act];
+    if (code === prim) return true;
+    if (prim === DEFAULT_BINDS[act] && BIND_ALIASES[act]) {
+      if (BIND_ALIASES[act].includes(code) && !this.isCodeBound(code)) return true;
+    }
+    return false;
+  },
+
+  isActionDown(act) {
+    const prim = this.binds[act] || DEFAULT_BINDS[act];
+    if (this.keys[prim]) return true;
+    if (prim === DEFAULT_BINDS[act] && BIND_ALIASES[act]) {
+      for (const al of BIND_ALIASES[act]) {
+        if (this.keys[al] && !this.isCodeBound(al)) return true;
+      }
+    }
+    return false;
+  },
+
+  keyLbl(act, shortMode) {
+    return keyCodeLabel(this.binds[act] || DEFAULT_BINDS[act], shortMode);
+  },
+
+  setKeybind(act, code) {
+    if (!DEFAULT_BINDS[act] || !code || code === 'Escape' || code === 'F4') return null;
+    const prev = this.binds[act];
+    let swapped = null;
+    if (prev !== code) {
+      for (const other in this.binds) {
+        if (other !== act && this.binds[other] === code) {
+          this.binds[other] = prev;
+          swapped = other;
+          break;
+        }
+      }
+      this.binds[act] = code;
+    }
+    this.saveControlPrefs();
+    HUD.updateBadges();
+    HUD.syncWeaponBar();
+    HUD.syncControlUI();
+    return swapped;
+  },
+
+  resetKeybinds(act) {
+    if (act && DEFAULT_BINDS[act]) {
+      this.setKeybind(act, DEFAULT_BINDS[act]);
+      return;
+    }
+    this.binds = Object.assign({}, DEFAULT_BINDS);
+    this.saveControlPrefs();
+    HUD.updateBadges();
+    HUD.syncWeaponBar();
+    HUD.syncControlUI();
+  },
+
+  setAutoTarget(v) {
+    this.autoTarget = !!v;
+    this.autoTargetManual = false;
+    this.autoTargetSwitchCd = 0;
+    this.saveControlPrefs();
+    HUD.updateBadges();
+    HUD.syncControlUI();
+  },
+
+  toggleAutoTarget() {
+    if (this.autoTarget && this.autoTargetManual) {
+      this.autoTargetManual = false;
+      this.autoTargetSwitchCd = 0;
+      SFX.targetSwitch();
+      this.flashWeapHint('◎ АВТОЗАХВАТ ЦЕЛИ: ВОЗОБНОВЛЁН', false);
+      HUD.updateBadges();
+      return;
+    }
+    this.autoTarget = !this.autoTarget;
+    this.autoTargetManual = false;
+    this.autoTargetSwitchCd = 0;
+    this.saveControlPrefs();
+    SFX.click();
+    this.flashWeapHint(this.autoTarget ? '◎ АВТОЗАХВАТ ЦЕЛИ: ВКЛ' : '◎ АВТОЗАХВАТ ЦЕЛИ: ВЫКЛ', false);
+    HUD.updateBadges();
+    HUD.syncControlUI();
   },
 
   loadHangarPrefs() {
@@ -695,13 +885,14 @@ const GAME = {
     const w = this.getActiveWeapon();
     SFX.weapSwitch(w ? w.cat : 'msl');
     if (w) {
+      const kB = this.keyLbl('dropBomb'), kW = this.keyLbl('fireWeapon'), kL = this.keyLbl('lockAim');
       const hint = w.cat === 'bomb'
-        ? `${w.name}: [ПРОБЕЛ] СБРОС · УДЕРЖ. [ПРОБЕЛ] КАМЕРА БОМБЫ`
+        ? `${w.name}: [${kB}] СБРОС · УДЕРЖ. [${kB}] КАМЕРА БОМБЫ`
         : w.guided
-          ? `${w.name}: [СКМ] ЦЕЛЬ → [ПКМ] ПУСК · УДЕРЖ. [ПКМ] КАМЕРА`
+          ? `${w.name}: [${kL}] ЦЕЛЬ → [${kW}] ПУСК · УДЕРЖ. [${kW}] КАМЕРА`
           : w.id === 'rktl'
-            ? `${w.name}: [ПКМ] ЗАЛП НАР · УДЕРЖ. [ПКМ] КАМЕРА`
-            : `${w.name}: [ПКМ] ТАКТИЧЕСКИЙ ЛАЗЕР`;
+            ? `${w.name}: [${kW}] ЗАЛП НАР · УДЕРЖ. [${kW}] КАМЕРА`
+            : `${w.name}: [${kW}] ТАКТИЧЕСКИЙ ЛАЗЕР`;
       this.flashWeapHint(hint, false);
     } else {
       this.flashWeapHint(PROGRESSION.unlockedWeap.length ? 'СЛОТ ПУСТ — СНАРЯДИТЕ В АНГАРЕ' : 'СЛОТ ПУСТ — ОТКРОЙТЕ МОДУЛИ В [★ ПРОКАЧКА]', true);
@@ -805,7 +996,7 @@ const GAME = {
         oc._lastBombR = this.lastBomb.radius || 32;
       } else if (this.lastBombWasOn) {
         this.lastBombWasOn = false;
-        if (this.keys.Space || (oc.active && oc.type === 'bomb')) {
+        if (this.isActionDown('dropBomb') || (oc.active && oc.type === 'bomb')) {
           oc.type = 'bomb';
           oc.name = this.lastBombName || 'БОМБА';
           oc.obj = null;
@@ -825,7 +1016,7 @@ const GAME = {
         oc._lastMslPos.copy(this.lastMissile.p);
       } else if (this.lastMissileWasOn) {
         this.lastMissileWasOn = false;
-        if (this.mouseR || (oc.active && oc.type === 'missile')) {
+        if (this.isActionDown('fireWeapon') || (oc.active && oc.type === 'missile')) {
           oc.type = 'missile';
           oc.name = this.lastMissileName || 'РАКЕТА';
           oc.obj = null;
@@ -839,8 +1030,8 @@ const GAME = {
 
     if (oc.impactT > 0) oc.impactT = Math.max(0, oc.impactT - dt);
 
-    const holdSpace = !!this.keys.Space && !this.wheelOpen && (T - this.spaceDownT > 0.16);
-    const holdRmb   = !!this.mouseR && !this.wheelOpen && (T - this.rmbDownT > 0.16);
+    const holdSpace = this.isActionDown('dropBomb') && !this.wheelOpen && (T - this.spaceDownT > 0.16);
+    const holdRmb   = this.isActionDown('fireWeapon') && !this.wheelOpen && (T - this.rmbDownT > 0.16);
 
     const canBombLive   = !!(this.lastBomb && this.lastBomb.on);
     const canBombBlast  = oc.type === 'bomb' && oc.impactT > 0;
@@ -1005,7 +1196,7 @@ const GAME = {
     this.weapToast = ''; this.weapToastT = 0;
     this.thrSetting = 0.62; this.thrActual = 0.62; this.airbrake = false;
     this.bossNextKills = 14;
-    this.target = null; this.lockProgress = 0; this.locked = false; this.wasLocked = false;
+    this.target = null; this.autoTargetManual = false; this.autoTargetSwitchCd = 0; this.lockProgress = 0; this.locked = false; this.wasLocked = false;
     this.threatCount = 0; this.shake = 0; this.flashT = 0; this.hitMarkT = 0;
     this.waterSkim = 0; this.wasAB = false; this.wasSupersonic = false; this.wasAirbrake = false; this.sonicPulse = 0; this.chromaPulse = 0; this.hiSpeedK = 0; this.speedPhase = 0; this.cloudPhase = 0; this.rainPhase = 0; this.vaporConeK = 0;
     if (typeof HUD !== 'undefined' && HUD.clearChroma) HUD.clearChroma();
@@ -1193,8 +1384,68 @@ const GAME = {
     };
     const canvas = document.getElementById('c');
 
+    const handleActionDown = code => {
+      if (this.isActionCode('freeLook', code)) {
+        if (!this.wheelOpen && !this.ordCam.active && this.takeoverT <= 0) {
+          this.freeLook = true;
+          this.freeLastCX = null; this.freeLastCY = null;
+          this.mouseDX = 0; this.mouseDY = 0;
+        }
+        return true;
+      }
+      if (this.isActionCode('padlock', code)) { if (this.takeoverT <= 0) this.togglePadlock(); return true; }
+      if (this.isActionCode('wheel', code)) { if (this.takeoverT <= 0) this.openWheel(); return true; }
+      if (this.isActionCode('dropBomb', code)) {
+        if (this.takeoverT > 0) return true;
+        this.spaceDownT = T;
+        this.dropSelectedBomb();
+        return true;
+      }
+      if (this.isActionCode('fireWeapon', code)) {
+        if (this.takeoverT > 0) return true;
+        this.rmbDownT = T;
+        this.fireSelectedSlot();
+        return true;
+      }
+      if (this.isActionCode('lockAim', code)) {
+        if (this.freeLook) {
+          this.lockTargetUnderAim();
+          if (this.target && this.target.alive) this.togglePadlock(true);
+        } else {
+          this.lockTargetUnderAim();
+        }
+        return true;
+      }
+      if (this.isActionCode('cycleTarget', code)) { this.cycleTarget(); return true; }
+      if (this.isActionCode('autoTarget', code))  { this.toggleAutoTarget(); return true; }
+      if (this.isActionCode('slot1', code)) { this.selectSlot(1); return true; }
+      if (this.isActionCode('slot2', code)) { this.selectSlot(2); return true; }
+      if (this.isActionCode('slot3', code)) { this.selectSlot(3); return true; }
+      if (this.isActionCode('slot4', code)) { this.selectSlot(4); return true; }
+      if (this.isActionCode('slot5', code)) { this.selectSlot(5); return true; }
+      if (this.isActionCode('camera', code)) { this.camIdx = (this.camIdx + 1) % CAM_MODES.length; CAM.chaseInit = false; HUD.updateBadges(); return true; }
+      if (this.isActionCode('horizon', code)) { HUD.toggleHorizon(); return true; }
+      if (this.isActionCode('radar', code)) { HUD.cycleRadar(); return true; }
+      if (this.isActionCode('mute', code)) { SFX.setMuted(!SFX.muted); HUD.updateBadges(); return true; }
+      if (this.isActionCode('flares', code)) { this.popFlares(); return true; }
+      return false;
+    };
+
+    const handleActionUp = code => {
+      if (this.isActionCode('freeLook', code) && !this.isActionDown('freeLook')) {
+        this.freeLook = false;
+        this.freeYaw = 0; this.freePitch = 0;
+        this.freeLastCX = null; this.freeLastCY = null;
+        if (typeof CAM !== 'undefined') CAM.lookYaw = angleWrap(CAM.lookYaw);
+      }
+      if (this.isActionCode('wheel', code) && this.wheelOpen && !this.isActionDown('wheel')) {
+        this.closeWheel(true);
+      }
+    };
+
     window.addEventListener('keydown', e => {
       if (typing()) return;
+      if (window.SETTINGS_UI && window.SETTINGS_UI.isCapturing && window.SETTINGS_UI.isCapturing()) return;
       SFX.unlock();
       if (preventCodes.has(e.code) || isGameModCombo(e)) e.preventDefault();
       const wasDown = !!this.keys[e.code];
@@ -1269,61 +1520,24 @@ const GAME = {
         return;
       }
 
-      if (e.code === 'KeyO') { this.returnToMenu(); return; }
-      if (e.code === 'KeyP' || e.code === 'Escape') {
+      if (e.code === 'KeyO' && !this.isCodeBound('KeyO')) { this.returnToMenu(); return; }
+      if (e.code === 'Escape' || this.isActionCode('pause', e.code)) {
         if (this.wheelOpen) { this.closeWheel(false); return; }
         if (this.alive) this.togglePause();
+        else if (HUD.el && HUD.el.modal && !HUD.el.modal.classList.contains('on')) HUD.showModal('БОРТ УНИЧТОЖЕН', true);
         return;
       }
       if (e.code === 'KeyR' && (!this.alive || this.paused)) { this.startPlay(true); return; }
       if (this.paused || !this.alive) return;
 
-      if (e.code === 'AltLeft' || e.code === 'AltRight' || e.code === 'Backquote') {
-        if (!this.wheelOpen && !this.ordCam.active && this.takeoverT <= 0) {
-          this.freeLook = true;
-          this.freeLastCX = null; this.freeLastCY = null;
-          this.mouseDX = 0; this.mouseDY = 0;
-        }
-        return;
-      }
-      if (e.code === 'KeyV') { if (this.takeoverT <= 0) this.togglePadlock(); return; }
-      if (e.code === 'Tab') { if (this.takeoverT <= 0) this.openWheel(); return; }
-      if (e.code === 'Space') {
-        if (this.takeoverT > 0) return;
-        this.spaceDownT = T;
-        this.dropSelectedBomb();
-        return;
-      }
-      if (e.code === 'Digit1') this.selectSlot(1);
-      else if (e.code === 'Digit2') this.selectSlot(2);
-      else if (e.code === 'Digit3') this.selectSlot(3);
-      else if (e.code === 'Digit4') this.selectSlot(4);
-      else if (e.code === 'Digit5') this.selectSlot(5);
-      else if (e.code === 'KeyC') { this.camIdx = (this.camIdx + 1) % CAM_MODES.length; CAM.chaseInit = false; HUD.updateBadges(); }
-      else if (e.code === 'KeyG') HUD.toggleHorizon();
-      else if (e.code === 'KeyM') HUD.cycleRadar();
-      else if (e.code === 'KeyN') { SFX.setMuted(!SFX.muted); HUD.updateBadges(); }
-      else if (e.code === 'KeyT') this.cycleTarget();
-      else if (e.code === 'KeyF' || e.code === 'Enter') { if (this.takeoverT <= 0) this.fireSelectedSlot(); }
-      else if (e.code === 'KeyX') this.popFlares();
+      handleActionDown(e.code);
     }, true);
 
     window.addEventListener('keyup', e => {
       this.keys[e.code] = false;
       if (isGameModCombo(e)) e.preventDefault();
-      if (e.code === 'AltLeft' || e.code === 'AltRight' || e.code === 'Backquote') {
-        e.preventDefault();
-        if (!this.keys.AltLeft && !this.keys.AltRight && !this.keys.Backquote) {
-          this.freeLook = false;
-          this.freeYaw = 0; this.freePitch = 0;
-          this.freeLastCX = null; this.freeLastCY = null;
-          if (typeof CAM !== 'undefined') CAM.lookYaw = angleWrap(CAM.lookYaw);
-        }
-      }
-      if (e.code === 'Tab' && this.wheelOpen) {
-        e.preventDefault();
-        this.closeWheel(true);
-      }
+      if (this.isActionCode('freeLook', e.code) || this.isActionCode('wheel', e.code)) e.preventDefault();
+      handleActionUp(e.code);
     }, true);
 
     window.addEventListener('blur', () => {
@@ -1431,6 +1645,7 @@ const GAME = {
 
     canvas.addEventListener('mousedown', e => {
       if (this.state !== 'play' || this.paused || !this.alive || HUD.controlsOpen || HUD.settingsOpen || (HUD.hangarOpen || HUD.treeOpen || HUD.debugOpen || HUD.dbgAuthOpen)) return;
+      if (e.button === 1 || e.button === 3 || e.button === 4) e.preventDefault();
       SFX.unlock();
       if (this.wheelOpen) {
         if (e.button === 0) {
@@ -1445,30 +1660,21 @@ const GAME = {
         }
         return;
       }
-      if (e.button === 1) {
-        e.preventDefault();
-        if (!this.ptrLocked) this.requestLock();
-        if (this.freeLook) {
-          this.lockTargetUnderAim();
-          if (this.target && this.target.alive) this.togglePadlock(true);
-        } else {
-          this.lockTargetUnderAim();
-        }
-        return;
-      }
       if (!this.ptrLocked) this.requestLock();
+      const mCode = `Mouse${e.button}`;
+      const wasDown = !!this.keys[mCode];
+      this.keys[mCode] = true;
       if (e.button === 0) this.mouseL = true;
-      else if (e.button === 2) {
-        if (this.takeoverT > 0) return;
-        this.mouseR = true;
-        this.rmbDownT = T;
-        this.fireSelectedSlot();
-      }
+      else if (e.button === 2) this.mouseR = true;
+      if (!wasDown) handleActionDown(mCode);
     });
-    canvas.addEventListener('auxclick', e => { if (e.button === 1 && this.state === 'play') e.preventDefault(); });
+    canvas.addEventListener('auxclick', e => { if ((e.button === 1 || e.button === 3 || e.button === 4) && this.state === 'play') e.preventDefault(); });
     window.addEventListener('mouseup', e => {
+      const mCode = `Mouse${e.button}`;
+      this.keys[mCode] = false;
       if (e.button === 0) this.mouseL = false;
       else if (e.button === 2) this.mouseR = false;
+      handleActionUp(mCode);
     });
     // Block browser right-click context menu everywhere (menus, modals, HUD & canvas)
     window.addEventListener('contextmenu', e => { e.preventDefault(); }, { capture: true });
@@ -1487,15 +1693,14 @@ const GAME = {
     const tb = this.getTuningBonuses(ac);
     const isTakeover = this.takeoverT > 0;
     const autoSafe = this.ordCam.active || isTakeover;
-    const k = this.keys;
-    const upK = !autoSafe && (k.KeyW || k.ArrowUp) ? 1 : 0;
-    const dnK = !autoSafe && (k.KeyS || k.ArrowDown) ? 1 : 0;
-    const ltK = !autoSafe && (k.KeyA || k.ArrowLeft) ? 1 : 0;
-    const rtK = !autoSafe && (k.KeyD || k.ArrowRight) ? 1 : 0;
-    const yL  = !autoSafe && k.KeyQ ? 1 : 0;
-    const yR  = !autoSafe && k.KeyE ? 1 : 0;
-    const ab  = !autoSafe && (k.ShiftLeft || k.ShiftRight) ? 1 : 0;
-    const brk = !autoSafe && (k.ControlLeft || k.ControlRight || k.KeyZ) ? 1 : 0;
+    const upK = !autoSafe && this.isActionDown('pitchUp') ? 1 : 0;
+    const dnK = !autoSafe && this.isActionDown('pitchDown') ? 1 : 0;
+    const ltK = !autoSafe && this.isActionDown('rollLeft') ? 1 : 0;
+    const rtK = !autoSafe && this.isActionDown('rollRight') ? 1 : 0;
+    const yL  = !autoSafe && this.isActionDown('yawLeft') ? 1 : 0;
+    const yR  = !autoSafe && this.isActionDown('yawRight') ? 1 : 0;
+    const ab  = !autoSafe && this.isActionDown('afterburner') ? 1 : 0;
+    const brk = !autoSafe && this.isActionDown('airbrake') ? 1 : 0;
 
     let pitchKey = upK - dnK;
     if (this.invertPitch) pitchKey = -pitchKey;
@@ -2229,7 +2434,7 @@ const GAME = {
       // Do NOT drop bombs when not selected! Still let player hold Space if a bomb is already falling.
       if (!(this.lastBomb && this.lastBomb.on)) {
         const bIdx = this.findBombSlot();
-        if (bIdx >= 0) this.flashWeapHint(`БОМБА НЕ ВЫБРАНА — ЖМИ [${bIdx + 1}] (${WEAPON_BY_ID[this.loadout[bIdx]].name})`, true);
+        if (bIdx >= 0) this.flashWeapHint(`БОМБА НЕ ВЫБРАНА — ЖМИ [${this.keyLbl('slot' + (bIdx + 1))}] (${WEAPON_BY_ID[this.loadout[bIdx]].name})`, true);
         else this.flashWeapHint(PROGRESSION.unlockedWeap.length ? 'НА ЭТОМ САМОЛЁТЕ НЕТ БОМБ' : 'НЕТ ПОДВЕСОВ — ОТКРОЙТЕ МОДУЛИ В ПРОКАЧКЕ', true);
         SFX.click();
       }
@@ -2268,10 +2473,10 @@ const GAME = {
     if (this.fireGap > 0) return;
     const slotIdx = this.activeSlot;
     const w = this.getActiveWeapon();
-    if (!w) { this.flashWeapHint(PROGRESSION.unlockedWeap.length ? (this.loadout.some(Boolean) ? 'СЛОТ ПУСТ — ВЫБЕРИ ДРУГОЙ [1–5]' : 'БЕЗ ПОДВЕСОВ — ТОЛЬКО ПУШКА [ЛКМ]') : 'НЕТ ПОДВЕСОВ — ОТКРОЙТЕ МОДУЛИ В [★ ПРОКАЧКА]', true); SFX.click(); return; }
+    if (!w) { this.flashWeapHint(PROGRESSION.unlockedWeap.length ? (this.loadout.some(Boolean) ? 'СЛОТ ПУСТ — ВЫБЕРИ ДРУГОЙ [1–5]' : `БЕЗ ПОДВЕСОВ — ТОЛЬКО ПУШКА [${this.keyLbl('fireGun')}]`) : 'НЕТ ПОДВЕСОВ — ОТКРОЙТЕ МОДУЛИ В [★ ПРОКАЧКА]', true); SFX.click(); return; }
 
     if (w.cat === 'bomb') {
-      this.flashWeapHint(`БОМБЫ СБРАСЫВАЮТСЯ НА [ПРОБЕЛ]`, true);
+      this.flashWeapHint(`БОМБЫ СБРАСЫВАЮТСЯ НА [${this.keyLbl('dropBomb')}]`, true);
       SFX.click();
       return;
     }
@@ -2283,7 +2488,7 @@ const GAME = {
 
     if (w.cat === 'msl' && w.guided) {
       if (!this.target || !this.target.alive) {
-        this.flashWeapHint(`${w.name}: ВЫБЕРИ ЦЕЛЬ — [СКМ] ИЛИ [T]`, true); SFX.click(); return;
+        this.flashWeapHint(`${w.name}: ВЫБЕРИ ЦЕЛЬ — [${this.keyLbl('lockAim')}] ИЛИ [${this.keyLbl('cycleTarget')}]`, true); SFX.click(); return;
       }
       if (!this.locked) {
         this.flashWeapHint(`${w.name}: ИДЁТ ЗАХВАТ ГСН (${Math.round(this.lockProgress * 100)}%)`, true); SFX.seek(this.lockProgress); return;
@@ -2411,13 +2616,20 @@ const GAME = {
   cycleTarget() {
     const p = SQUAD.planes[0];
     const list = ENEMIES.list.filter(e => e.alive && e.pos.distanceTo(p.pos) < 950);
-    if (!list.length) { this.target = null; this.lockProgress = 0; this.locked = false; return; }
+    if (!list.length) {
+      this.target = null; this.autoTargetManual = false;
+      this.lockProgress = 0; this.locked = false; this.wasLocked = false;
+      HUD.updateBadges();
+      return;
+    }
     list.sort((a, b) => a.pos.distanceTo(p.pos) - b.pos.distanceTo(p.pos));
     const idx = list.indexOf(this.target);
     this.target = list[(idx + 1) % list.length];
     this.targetGen = this.target.gen;
+    this.autoTargetManual = true;
     this.lockProgress = 0; this.locked = false; this.wasLocked = false;
     SFX.targetSwitch();
+    HUD.updateBadges();
   },
 
   lockTargetUnderAim() {
@@ -2431,46 +2643,80 @@ const GAME = {
       const dot = Math.max(this.aimDir.dot(_gmD), p.dir.dot(_gmD));
       if (dot < 0.86) continue;
       const ang = Math.acos(clamp(dot, -1, 1));
-      const score = ang + d * 0.00018 + (e === this.target ? 0.14 : 0);
+      const score = ang + d * 0.00018 + (e === this.target && this.autoTargetManual ? 0.14 : 0);
       if (score < bestScore) { bestScore = score; best = e; }
     }
     if (best) {
       if (best !== this.target) { this.lockProgress = 0; this.locked = false; this.wasLocked = false; }
       this.target = best; this.targetGen = best.gen;
+      this.autoTargetManual = true;
       SFX.targetSwitch();
       this.pushFeed(`ЦЕЛЬ: ${best.name}`, 'ally');
+      HUD.updateBadges();
     } else {
       this.cycleTarget();
       if (this.target) this.pushFeed(`ЦЕЛЬ: ${this.target.name}`, 'ally');
     }
   },
 
-  /* ---- Progressive Guided Missile Seeker Lock-On ---- */
+  /* ---- Auto-Target Nearest to Reticle + Progressive Guided Missile Seeker Lock-On ---- */
   updateTarget(dt) {
     const p = SQUAD.planes[0];
     const lookDir = this.aimDir;
+    if (this.autoTargetSwitchCd > 0) this.autoTargetSwitchCd = Math.max(0, this.autoTargetSwitchCd - dt);
+
     if (this.target && (!this.target.alive || this.target.gen !== this.targetGen || this.target.pos.distanceTo(p.pos) > 950)) {
+      const wasManual = this.autoTargetManual;
       this.target = null;
+      this.autoTargetManual = false;
+      this.autoTargetSwitchCd = 0;
       this.lockProgress = 0; this.locked = false; this.wasLocked = false;
       if (this.padlock) {
         this.padlock = false;
         SFX.padlock(false);
         this.flashWeapHint('СЛЕЖЕНИЕ СНЯТО: ЦЕЛЬ ПОТЕРЯНА', false);
         HUD.updateBadges();
+      } else if (wasManual) {
+        HUD.updateBadges();
       }
     }
-    if (!this.target) {
-      let best = null, bs = Infinity;
+
+    // Auto-Target nearest enemy to the reticle (paused during manual selection until target dies/lost or toggle key pressed)
+    if (this.autoTarget && !this.autoTargetManual && !this.padlock) {
+      let bestCone = null, bestConeScore = Infinity;
+      let bestAny  = null, bestAnyScore  = Infinity;
+      const stickBonus = this.lockProgress > 0.35 ? 0.085 : 0.048;
+
       for (const e of ENEMIES.list) {
         if (!e.alive) continue;
         const d = e.pos.distanceTo(p.pos);
-        if (d > 780) continue;
+        if (d > 880) continue;
         _gmD.subVectors(e.pos, p.pos).normalize();
-        const dot = lookDir.dot(_gmD);
-        const s = d + (1 - dot) * 320 + (e.ty.boss ? -140 : 0);
-        if (s < bs) { bs = s; best = e; }
+        const dot = Math.max(lookDir.dot(_gmD), p.dir.dot(_gmD) * 0.985);
+        const ang = Math.acos(clamp(dot, -1, 1));
+        if (dot > 0.72) {
+          let sc = ang + d * 0.00012;
+          if (e === this.target) sc -= stickBonus;
+          if (sc < bestConeScore) { bestConeScore = sc; bestCone = e; }
+        }
+        if (!this.target && d < 780) {
+          const sAny = ang * 1.35 + d * 0.0007 + (e.ty.boss ? -0.14 : 0);
+          if (sAny < bestAnyScore) { bestAnyScore = sAny; bestAny = e; }
+        }
       }
-      if (best) { this.target = best; this.targetGen = best.gen; this.lockProgress = 0; }
+
+      if (bestCone) {
+        if (bestCone !== this.target && (!this.target || this.autoTargetSwitchCd <= 0)) {
+          this.target = bestCone;
+          this.targetGen = bestCone.gen;
+          this.lockProgress = 0; this.locked = false; this.wasLocked = false;
+          this.autoTargetSwitchCd = 0.22;
+        }
+      } else if (!this.target && bestAny) {
+        this.target = bestAny;
+        this.targetGen = bestAny.gen;
+        this.lockProgress = 0; this.locked = false; this.wasLocked = false;
+      }
     }
 
     const w = this.getActiveWeapon();
@@ -2771,7 +3017,7 @@ const GAME = {
     }
 
     // LMB always fires gun (disabled during wheel, ordnance cam, or G-LOC)
-    if (this.mouseL && !this.wheelOpen && !this.ordCam.active && this.takeoverT <= 0 && this.glocT <= 0 && this.gunCd <= 0) this.fireGun();
+    if (this.isActionDown('fireGun') && !this.wheelOpen && !this.ordCam.active && this.takeoverT <= 0 && this.glocT <= 0 && this.gunCd <= 0) this.fireGun();
 
     this.updateTarget(dt);
     this.computeCCIP();

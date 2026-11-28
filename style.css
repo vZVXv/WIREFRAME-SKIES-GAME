@@ -1986,11 +1986,45 @@ body.mode-wallpaper .hud-autopilot { display: block; opacity: 1; visibility: vis
 }
 
 /* Keybinds Groups inside Controls Tab */
+.cfg-bind-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.cfg-bind-note {
+  display: none; margin: 6px 0 2px; padding: 5px 10px;
+  font-size: calc(10.5px * var(--fs)); font-weight: bold; letter-spacing: .10em;
+  color: #fff6d6; background: rgba(255, 230, 160, .14);
+  border: 1px solid rgba(255, 230, 160, .55); border-left: 3px solid #ffe6a0;
+}
+.cfg-bind-note.on { display: block; }
 .cfg-kgrp { margin-top: 10px; }
 .cfg-kgrp-title {
-  font-size: 10.5px; font-weight: bold; letter-spacing: .14em; color: #ffe6a0;
+  font-size: calc(10.5px * var(--fs)); font-weight: bold; letter-spacing: .14em; color: #ffe6a0;
   margin-bottom: 6px;
 }
+.ctrl-key-row.is-bindable { transition: background .12s, border-color .12s; }
+.ctrl-key-row.is-bindable:hover { background: rgba(var(--hud-rgb), .08); border-left-color: var(--hud); }
+.cfg-bind-btn {
+  min-width: 118px; padding: 3px 8px; box-sizing: border-box; flex: 0 0 auto;
+  text-align: center; font: inherit; font-size: calc(10.5px * var(--fs)); font-weight: bold; letter-spacing: .08em;
+  cursor: pointer; color: #eafff0;
+  background: rgba(var(--hud-rgb), .12); border: 1px solid rgba(var(--hud-rgb), .52);
+  transition: background .12s, border-color .12s, color .12s, box-shadow .12s;
+}
+.cfg-bind-btn:hover {
+  background: rgba(var(--hud-rgb), .26); border-color: var(--hud); color: #ffffff;
+  box-shadow: 0 0 10px rgba(var(--hud-rgb), .32);
+}
+.cfg-bind-btn.modified {
+  border-color: rgba(255, 230, 160, .78); color: #ffe6a0;
+  background: rgba(255, 230, 160, .14);
+}
+.cfg-bind-btn.listening {
+  border-color: #ffe6a0; color: #fff6d6;
+  background: rgba(255, 230, 160, .28);
+  box-shadow: 0 0 16px rgba(255, 230, 160, .55);
+  animation: cfgBindPulse .85s ease-in-out infinite alternate;
+}
+@keyframes cfgBindPulse { from { opacity: .78; } to { opacity: 1; } }
 
 /* Graphics Quality Visual Cards */
 .cfg-gfx-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
@@ -2530,6 +2564,7 @@ body.a11y-hc .h3d-btn,
 body.a11y-hc .h-mode-btn,
 body.a11y-hc .h-ac-item,
 body.a11y-hc .h-rnav-btn,
+body.a11y-hc .cfg-bind-btn,
 body.a11y-hc .hud-badge,
 body.a11y-hc .hud-feed div,
 body.a11y-hc .wp-pill,
