@@ -128,7 +128,7 @@ Object.assign(HUD, {
               <button class="hud-btn hangar-def-btn" id="hangarDefLoad">↺ СТАНДАРТ</button>
             </div>
           </div>
-          <div class="hangar-spw-grid" id="hWeapGrid"></div>
+          <div class="h-weap-tree" id="hWeapGrid"></div>
         </div>
 
         <div id="hModSection" style="display:none">
@@ -1209,7 +1209,7 @@ Object.assign(HUD, {
       <div><span>ШТОПОР</span><i><b style="width:${stbBar}%"${stbBar > ac.bars.stb ? ' class="boosted"' : ''}></b></i><em${stbBar > ac.bars.stb ? ' class="boosted"' : ''}>${stbBar}%</em></div>
     `;
 
-    // 4. Armory weapon list (allowed & unlocked first, then revealed-locked, then mystery hidden, then incompatible)
+    // 4. Armory weapon tree (fixed 3 Tech Tree branches, Tier I -> IV top-to-bottom; never shuffles across aircraft)
     const hp = (ac.hardpoints && ac.hardpoints[this.hangarSlot]) ? ac.hardpoints[this.hangarSlot] : { name: `ПИЛОН ${this.hangarSlot + 1}` };
     if (this.hangar.bayTitle) {
       this.hangar.bayTitle.textContent = acUnlocked
@@ -1223,29 +1223,28 @@ Object.assign(HUD, {
 
     const equipped = l[this.hangarSlot];
     const catTag = c => c === 'msl' ? 'ПКМ · ЗАХВАТ' : c === 'bomb' ? 'ПРОБЕЛ · СБРОС' : 'ПКМ · СПЕЦ';
-    const rankW = w => {
-      if (!ac.allowed.includes(w.id)) return 3;
-      if (PROGRESSION.isWeapUnlocked(w.id)) return 0;
-      return PROGRESSION.isWeapRevealed(w.id) ? 1 : 2;
-    };
-    const sorted = WEAPONS.slice().sort((a, b) => rankW(a) - rankW(b));
+    const tierNums = ['I', 'II', 'III', 'IV'];
 
-    this.hangar.weapGrid.innerHTML = sorted.map(w => {
+    const renderWeapCard = (wNode, tierIdx) => {
+      const w = WEAPON_BY_ID[wNode.id];
+      if (!w) return '';
       const allowed = ac.allowed.includes(w.id);
       const wUnl = PROGRESSION.isWeapUnlocked(w.id);
       const wRev = PROGRESSION.isWeapRevealed(w.id);
-      const wNode = WEAP_NODE[w.id];
       const canBuyW = allowed && !wUnl && PROGRESSION.canUnlockWeap(w.id);
       const isAct = acUnlocked && allowed && wUnl && w.id === equipped;
+      const tLbl = tierNums[tierIdx] || String(tierIdx + 1);
+      const tierBadge = `<span class="h-tier-pill t-${tierIdx + 1}">${tLbl}</span>`;
 
-      // Mystery hidden weapon: never spoil name, icon or description until prerequisite neighbor is unlocked!
+      // Mystery hidden weapon: stays in its fixed Tech Tree tier position without spoiling name/stats!
       if (!wRev) {
-        const reqW = wNode && wNode.req ? WEAPON_BY_ID[wNode.req] : null;
-        const reqVis = wNode && wNode.req && PROGRESSION.isWeapRevealed(wNode.req);
+        const reqW = wNode.req ? WEAPON_BY_ID[wNode.req] : null;
+        const reqVis = wNode.req && PROGRESSION.isWeapRevealed(wNode.req);
         const pill = !allowed ? 'НЕ ПОДХОДИТ' : (reqVis && reqW ? `НУЖЕН ${reqW.name}` : 'ЗАСЕКРЕЧЕНО');
         return `
           <button class="hangar-spw-btn locked mystery" data-weap="${w.id}">
             <div class="hangar-w-top">
+              ${tierBadge}
               ${weaponIconSVG('mystery')}
               <strong>???</strong>
               <span class="ctrl-mode-tag">???</span>
@@ -1262,7 +1261,7 @@ Object.assign(HUD, {
       let lockHtml = '';
       if (!allowed) {
         tagText = 'НЕ ПОДХОДИТ';
-        extraCls = ' locked';
+        extraCls = ' locked incompat';
         lockHtml = cardLockOverlay('incompat', 'НЕ ПОДХОДИТ');
       } else if (!wUnl) {
         if (canBuyW) {
@@ -1270,9 +1269,9 @@ Object.assign(HUD, {
           extraCls = ' unlockable';
           lockHtml = cardLockOverlay('available', `★ ОТКРЫТЬ · ${wNode.cost} ОЧК.`);
         } else {
-          tagText = `${wNode ? wNode.cost : 0} ОЧК.`;
+          tagText = `${wNode.cost} ОЧК.`;
           extraCls = ' locked';
-          lockHtml = cardLockOverlay('locked', `НУЖНО ${wNode ? wNode.cost : 0} ОЧК.`);
+          lockHtml = cardLockOverlay('locked', `НУЖНО ${wNode.cost} ОЧК.`);
         }
       } else if (!acUnlocked) {
         extraCls = ' locked';
@@ -1282,6 +1281,7 @@ Object.assign(HUD, {
       return `
         <button class="hangar-spw-btn${isAct ? ' active' : ''}${extraCls}" data-weap="${w.id}">
           <div class="hangar-w-top">
+            ${tierBadge}
             ${weaponIconSVG(w.icon)}
             <strong>${w.name}</strong>
             <span class="ctrl-mode-tag">${tagText}</span>
@@ -1291,7 +1291,18 @@ Object.assign(HUD, {
           ${lockHtml}
         </button>
       `;
-    }).join('');
+    };
+
+    // Fixed 3-column Tech Tree layout (A2A | Bombs | Strike & Specials), Tier I -> IV top-to-bottom!
+    this.hangar.weapGrid.innerHTML = TECH_TREE.weapBranches.map(col => `
+      <div class="h-weap-col">
+        <div class="h-weap-col-title">${col.title}</div>
+        ${col.nodes.map((n, idx) => `
+          ${idx > 0 ? '<div class="h-weap-conn" aria-hidden="true">▼</div>' : ''}
+          ${renderWeapCard(n, idx)}
+        `).join('')}
+      </div>
+    `).join('');
 
     for (const btn of this.hangar.weapGrid.querySelectorAll('.hangar-spw-btn')) {
       btn.onclick = () => {
@@ -1338,11 +1349,13 @@ Object.assign(HUD, {
         ? branch.nodes.map(n => TUNING_BY_ID[n.id]).filter(Boolean)
         : TUNING_MODS.filter(m => m.cat === slotMeta.cat);
 
-      this.hangar.modGrid.innerHTML = slotMods.map(m => {
+      const modTierNums = ['I', 'II', 'III', 'IV'];
+      this.hangar.modGrid.innerHTML = slotMods.map((m, mIdx) => {
         const mUnl = PROGRESSION.isModUnlocked(m.id);
         const mRev = PROGRESSION.isModRevealed(m.id);
         const canBuyM = !mUnl && PROGRESSION.canUnlockMod(m.id);
         const inThisSlot = acUnlocked && mUnl && m.id === eqMod;
+        const mTierBadge = `<span class="h-tier-pill t-${mIdx + 1}">${modTierNums[mIdx] || String(mIdx + 1)}</span>`;
 
         if (!mRev) {
           const reqM = m.req ? TUNING_BY_ID[m.req] : null;
@@ -1350,6 +1363,7 @@ Object.assign(HUD, {
           return `
             <button class="hangar-spw-btn locked mystery" data-mod="${m.id}">
               <div class="hangar-w-top">
+                ${mTierBadge}
                 ${modIconSVG('mystery')}
                 <strong>???</strong>
                 <span class="ctrl-mode-tag">???</span>
@@ -1382,6 +1396,7 @@ Object.assign(HUD, {
         return `
           <button class="hangar-spw-btn${inThisSlot ? ' active' : ''}${extraCls}" data-mod="${m.id}">
             <div class="hangar-w-top">
+              ${mTierBadge}
               ${modIconSVG(m.icon)}
               <strong>${m.name}</strong>
               <span class="ctrl-mode-tag">${tagTxt}</span>
@@ -1532,7 +1547,12 @@ Object.assign(HUD, {
     if (this.tree.tabMod) this.tree.tabMod.classList.toggle('active', this.treeTab === 'mod');
 
     if (this.treeTab === 'ac') {
-      const renderAcNode = node => {
+      const ttTierNums = ['I', 'II', 'III', 'IV'];
+      const acTierPill = idx => idx < 0
+        ? '<span class="h-tier-pill t-base" title="Базовый борт">★</span>'
+        : `<span class="h-tier-pill t-${idx + 1}">${ttTierNums[idx] || String(idx + 1)}</span>`;
+
+      const renderAcNode = (node, tierIdx) => {
         const a = AIRCRAFT_BY_ID[node.id];
         const unl = PROGRESSION.isAcUnlocked(node.id);
         const rev = PROGRESSION.isAcRevealed(node.id);
@@ -1540,6 +1560,7 @@ Object.assign(HUD, {
         const can = PROGRESSION.canUnlockAc(node.id);
         const reqAc = node.req ? AIRCRAFT_BY_ID[node.req] : null;
         const reqVis = node.req && PROGRESSION.isAcRevealed(node.req);
+        const tierBadge = acTierPill(tierIdx);
 
         // Mystery unrevealed aircraft node: hide silhouette, name & specs behind '?' + full-card lock!
         if (!rev) {
@@ -1549,7 +1570,7 @@ Object.assign(HUD, {
               <div class="tt-n-head">
                 <div class="tt-q-box">?</div>
                 <div class="tt-n-info">
-                  <strong>???</strong>
+                  <div class="tt-n-title"><strong>???</strong>${tierBadge}</div>
                   <small>ЗАСЕКРЕЧЕННЫЙ БОРТ</small>
                   <span>Откройте предыдущий узел</span>
                 </div>
@@ -1577,7 +1598,7 @@ Object.assign(HUD, {
             <div class="tt-n-head">
               ${this.miniJetSVG(a.glyph)}
               <div class="tt-n-info">
-                <strong>${a.name}</strong>
+                <div class="tt-n-title"><strong>${a.name}</strong>${tierBadge}</div>
                 <small>${a.engines} ДВИГ. · ${slotsLabel(a.slots)} · HP ${a.hp}</small>
                 <span>${a.role}</span>
               </div>
@@ -1601,7 +1622,7 @@ Object.assign(HUD, {
       this.tree.body.innerHTML = `
         <div class="tt-root-wrap">
           <div class="tt-root-label">БАЗОВЫЙ ИСТРЕБИТЕЛЬ ЭСКАДРИЛЬИ</div>
-          ${renderAcNode(rootNode)}
+          ${renderAcNode(rootNode, -1)}
           <div class="tt-fork"><i></i></div>
         </div>
         <div class="tt-cols">
@@ -1610,7 +1631,7 @@ Object.assign(HUD, {
               <div class="tt-col-title">${col.title}</div>
               ${col.nodes.map((n, idx) => `
                 ${idx > 0 ? '<div class="tt-conn">▼</div>' : '<div class="tt-conn top">▼</div>'}
-                ${renderAcNode(n)}
+                ${renderAcNode(n, idx)}
               `).join('')}
             </div>
           `).join('')}
@@ -1638,13 +1659,15 @@ Object.assign(HUD, {
       }
     } else if (this.treeTab === 'weap') {
       // Weapon Unlock Tree (3 columns) — starter tier is now locked & purchasable; deeper nodes hidden behind '?' until neighbor unlocked!
-      const renderWeapNode = node => {
+      const ttTierNums = ['I', 'II', 'III', 'IV'];
+      const renderWeapNode = (node, tierIdx) => {
         const w = WEAPON_BY_ID[node.id];
         const unl = PROGRESSION.isWeapUnlocked(node.id);
         const rev = PROGRESSION.isWeapRevealed(node.id);
         const can = PROGRESSION.canUnlockWeap(node.id);
         const reqW = node.req ? WEAPON_BY_ID[node.req] : null;
         const reqVis = node.req && PROGRESSION.isWeapRevealed(node.req);
+        const tierBadge = `<span class="h-tier-pill t-${tierIdx + 1}">${ttTierNums[tierIdx] || String(tierIdx + 1)}</span>`;
 
         if (!rev) {
           const pill = (reqVis && reqW) ? `НУЖЕН ${reqW.name}` : 'ОТКРОЙТЕ СОСЕДА';
@@ -1653,7 +1676,7 @@ Object.assign(HUD, {
               <div class="tt-n-head">
                 <div class="tt-q-box sm">?</div>
                 <div class="tt-n-info">
-                  <strong>???</strong>
+                  <div class="tt-n-title"><strong>???</strong>${tierBadge}</div>
                   <small>ЗАСЕКРЕЧЕННЫЙ МОДУЛЬ</small>
                   <span>Откройте предыдущий узел</span>
                 </div>
@@ -1681,7 +1704,7 @@ Object.assign(HUD, {
             <div class="tt-n-head">
               ${weaponIconSVG(w.icon)}
               <div class="tt-n-info">
-                <strong>${w.name}</strong>
+                <div class="tt-n-title"><strong>${w.name}</strong>${tierBadge}</div>
                 <small>${w.title}</small>
                 <span><b>УРОН ${weaponDmgLabel(w)}</b> · КД ${w.cd.toFixed(1)}с · ${w.cat === 'bomb' ? 'ПРОБЕЛ' : 'ПКМ'}</span>
               </div>
@@ -1700,7 +1723,7 @@ Object.assign(HUD, {
               <div class="tt-col-title">${col.title}</div>
               ${col.nodes.map((n, idx) => `
                 ${idx > 0 ? '<div class="tt-conn">▼</div>' : ''}
-                ${renderWeapNode(n)}
+                ${renderWeapNode(n, idx)}
               `).join('')}
             </div>
           `).join('')}
@@ -1720,12 +1743,14 @@ Object.assign(HUD, {
       }
     } else {
       // Passive Tuning Unlock Tree (3 columns, 9 mods)
-      const renderModNode = node => {
+      const ttTierNums = ['I', 'II', 'III', 'IV'];
+      const renderModNode = (node, tierIdx) => {
         const m = TUNING_BY_ID[node.id];
         const unl = PROGRESSION.isModUnlocked(node.id);
         const rev = PROGRESSION.isModRevealed(node.id);
         const can = PROGRESSION.canUnlockMod(node.id);
         const reqM = node.req ? TUNING_BY_ID[node.req] : null;
+        const tierBadge = `<span class="h-tier-pill t-${tierIdx + 1}">${ttTierNums[tierIdx] || String(tierIdx + 1)}</span>`;
 
         if (!rev) {
           const pill = reqM && PROGRESSION.isModRevealed(node.req) ? `НУЖЕН ${reqM.short}` : 'ОТКРОЙТЕ СОСЕДА';
@@ -1734,7 +1759,7 @@ Object.assign(HUD, {
               <div class="tt-n-head">
                 <div class="tt-q-box sm">?</div>
                 <div class="tt-n-info">
-                  <strong>???</strong>
+                  <div class="tt-n-title"><strong>???</strong>${tierBadge}</div>
                   <small>ЗАСЕКРЕЧЕННЫЙ ТЮНИНГ</small>
                   <span>Откройте предыдущий узел</span>
                 </div>
@@ -1763,7 +1788,7 @@ Object.assign(HUD, {
             <div class="tt-n-head">
               ${modIconSVG(m.icon)}
               <div class="tt-n-info">
-                <strong>${m.name}</strong>
+                <div class="tt-n-title"><strong>${m.name}</strong>${tierBadge}</div>
                 <small>ПАССИВНАЯ МОДИФИКАЦИЯ</small>
                 <span><b>${m.tag}</b></span>
               </div>
@@ -1782,7 +1807,7 @@ Object.assign(HUD, {
               <div class="tt-col-title">${col.title}</div>
               ${col.nodes.map((n, idx) => `
                 ${idx > 0 ? '<div class="tt-conn">▼</div>' : ''}
-                ${renderModNode(n)}
+                ${renderModNode(n, idx)}
               `).join('')}
             </div>
           `).join('')}

@@ -260,7 +260,7 @@ const GAME = {
   inSpin: false, spinDir: 1, spinEnergy: 0, spinGrace: 0, spinAlarmT: 0,
 
   // Active TLS laser & RKTL staggered salvo runtime state
-  laserT: 0, laserDur: 2.1, laserHitAcc: 0, tlsSlot: -1, rktQueue: 0, rktTotal: 8, rktAcc: 0, rktSlot: -1,
+  laserT: 0, laserDur: 2.1, laserDmg: 0.85, laserHitAcc: 0, tlsSlot: -1, rktQueue: 0, rktTotal: 8, rktDmg: 0.6, rktRad: 16, rktAcc: 0, rktSlot: -1,
   vortex: [[], []],
 
   // Input & weapons
@@ -296,7 +296,7 @@ const GAME = {
     this.loadHangarPrefs();
     this.maxHp = this.hp = Math.round(this.aircraft.hp * this.getTuningBonuses().hpMul);
     this.flareCharges = this.getTuningBonuses().flareMax;
-    for (let i = 0; i < 90; i++) this.bullets.push({ on: false, p: new V3(), prev: new V3(), v: new V3(), life: 0, dmg: 0.35 });
+    for (let i = 0; i < 90; i++) this.bullets.push({ on: false, p: new V3(), prev: new V3(), v: new V3(), life: 0, dmg: 0.20, heavy: false });
     for (let i = 0; i < 40; i++) this.bombs.push({ on: false, p: new V3(), v: new V3(), life: 0, radius: 26, dmg: 2, cluster: 0, isSub: false, isFaeb: false, wid: 'mk82', scale: 2.1 });
     this.vortex = [[], []];
 
@@ -2365,7 +2365,7 @@ const GAME = {
     const xOff = this.aircraft.id === 'a10' ? 0 : this.gunSide * 1.1;
     _gmP.copy(p.pos).addScaledVector(p.dir, 3.4).addScaledVector(_gmR, xOff).addScaledVector(p.up, -0.35);
     const b = this.bullets[this.bi]; this.bi = (this.bi + 1) % this.bullets.length;
-    b.on = true; b.p.copy(_gmP); b.prev.copy(_gmP); b.dmg = g.dmg * tb.gunDmgMul;
+    b.on = true; b.p.copy(_gmP); b.prev.copy(_gmP); b.dmg = g.dmg * tb.gunDmgMul; b.heavy = !!g.heavy;
     // Hot barrels slightly widen dispersion above 60% heat
     const heatSpread = 1 + clamp((this.gunHeat - 0.60) / 0.40, 0, 1) * 0.45;
     const sp = g.spread * heatSpread;
@@ -2397,16 +2397,17 @@ const GAME = {
     }
   },
 
-  splashDamage(center, radius, dmg, color, ground) {
+  splashDamage(center, radius, dmg, color, ground, exclude) {
     BURSTS.spawn(center, color || PAL.flare, clamp(radius * 0.16, 2.2, 8.5), !!ground);
     if (radius > 55) BURSTS.spawn(_gmT.copy(center).setY(center.y + 4), PAL.white, clamp(radius * 0.11, 3, 7), false);
     const r2 = radius * radius;
+    const minDmg = dmg * 0.25;
     for (const e of ENEMIES.list) {
-      if (!e.alive) continue;
+      if (!e.alive || e === exclude) continue;
       const d2 = e.pos.distanceToSquared(center);
       if (d2 <= r2) {
         const falloff = 1 - Math.sqrt(d2) / (radius * 1.25);
-        ENEMIES.damage(e, Math.max(0.6, dmg * falloff), true);
+        ENEMIES.damage(e, Math.max(minDmg, dmg * falloff), true);
       }
     }
   },
@@ -2542,7 +2543,7 @@ const GAME = {
           onHit: () => {
             t.incoming = Math.max(0, t.incoming - 1);
             ENEMIES.damage(t, w.dmg, true);
-            if (w.splash > 0) this.splashDamage(t.pos, w.splash, w.dmg * 0.65, col, t.ground);
+            if (w.splash > 0) this.splashDamage(t.pos, w.splash, w.dmg * 0.65, col, t.ground, t);
           }
         });
         if (!m) break;
@@ -2568,14 +2569,14 @@ const GAME = {
     }
 
     if (w.id === 'tls') {
-      this.laserDur = w.dur || 2.1; this.laserT = this.laserDur; this.laserHitAcc = 0; this.tlsSlot = slotIdx;
+      this.laserDur = w.dur || 2.1; this.laserDmg = w.dmg || 0.85; this.laserT = this.laserDur; this.laserHitAcc = 0; this.tlsSlot = slotIdx;
       this.slotCd[slotIdx] = this.noCooldown ? 0 : w.cd * this.getTuningBonuses().weapCdMul; this.slotVisCd[slotIdx] = 0; this.slotFlash[slotIdx] = 0; this.fireGap = this.noCooldown ? 0.12 : 0.25;
       SFX.laser();
       this.pushFeed('TLS: ТАКТИЧЕСКИЙ ЛАЗЕР АКТИВЕН', 'ally');
     } else if (w.id === 'rktl') {
-      this.rktTotal = w.count || 8; this.rktQueue = this.rktTotal; this.rktAcc = 0; this.rktSlot = slotIdx;
+      this.rktTotal = w.count || 8; this.rktDmg = w.dmg || 0.6; this.rktRad = w.radius || 16; this.rktQueue = this.rktTotal; this.rktAcc = 0; this.rktSlot = slotIdx;
       this.slotCd[slotIdx] = this.noCooldown ? 0 : w.cd * this.getTuningBonuses().weapCdMul; this.slotVisCd[slotIdx] = this.noCooldown ? 0.65 : 0; this.slotFlash[slotIdx] = 0; this.fireGap = this.noCooldown ? 0.12 : 0.25;
-      this.pushFeed('RKTL: ЗАЛП НАР (8x)', 'ally');
+      this.pushFeed(`RKTL: ЗАЛП НАР (${this.rktTotal}x)`, 'ally');
     }
   },
 
@@ -2989,7 +2990,7 @@ const GAME = {
           maxSpeed: 120, accel: 110, burnTime: 1.05, maxLife: 4.2, drag: 0.0024, grav: 9.2, dropT: 0, lock: 0
         });
         if (m) {
-          m._playerDumb = true; m._rktSplash = true;
+          m._playerDumb = true; m._rktSplash = true; m._rktDmg = this.rktDmg; m._rktRad = this.rktRad;
           if (firstRkt) { this.lastMissile = m; this.lastMissileName = 'RKTL'; this.lastMissileWasOn = true; }
         }
         SFX.rocket();
@@ -3010,7 +3011,7 @@ const GAME = {
           const r = e.ty.scale * (e.ty.boss ? 3.5 : 2.5) + 5.0;
           if (this.segDistSq(_gmP, _gmT, e.pos) < r * r) {
             GLOW.spawn(e.pos, { c: PAL.white, s: 3.5, life: 0.16 });
-            ENEMIES.damage(e, 0.7, true);
+            ENEMIES.damage(e, this.laserDmg || 0.85, true);
           }
         }
       }
@@ -3074,11 +3075,14 @@ const GAME = {
       }
       for (const e of ENEMIES.list) {
         if (!e.alive) continue;
-        const r = e.ty.scale * (e.ty.boss ? 3.2 : 2.3) + 3.2;
+        const r = e.ty.scale * (e.ty.boss ? 2.4 : 1.85) + 2.4;
         if (this.segDistSq(b.prev, b.p, e.pos) < r * r) {
           b.on = false;
-          GLOW.spawn(b.p, { c: PAL.flare, s: 2.2, life: 0.18 });
-          ENEMIES.damage(e, b.dmg || 0.35, true);
+          const isArmored = !!(e.ty.boss || e.ty.cls === 'sea');
+          const ga = BALANCE.gunArmor;
+          const armorMul = isArmored ? (b.heavy ? ga.heavyGunVsArmor : ga.heavyTarget) : ga.light;
+          GLOW.spawn(b.p, { c: PAL.flare, s: isArmored && !b.heavy ? 1.5 : 2.2, life: 0.16 });
+          ENEMIES.damage(e, (b.dmg || 0.20) * armorMul, true);
           break;
         }
       }
@@ -3095,7 +3099,7 @@ const GAME = {
           const r = e.ty.scale * 2.5 + 6;
           if (m.p.distanceToSquared(e.pos) < r * r) {
             MISSILES.detonate(m, false);
-            if (m._rktSplash) this.splashDamage(m.p, 16, 1.0, PAL.flare, e.ground);
+            if (m._rktSplash) this.splashDamage(m.p, m._rktRad || 16, m._rktDmg || 0.6, PAL.flare, e.ground);
             else ENEMIES.damage(e, 1, true);
             hit = true;
             break;
@@ -3103,7 +3107,7 @@ const GAME = {
         }
         if (!hit && m._rktSplash && m.p.y < HMAX && m.p.y < TERRAIN.height(m.p.x, m.p.z) + 1.2) {
           MISSILES.detonate(m, false);
-          this.splashDamage(m.p, 16, 1.0, PAL.flare, true);
+          this.splashDamage(m.p, m._rktRad || 16, m._rktDmg || 0.6, PAL.flare, true);
           SFX.explosion(0.75, TERRAIN.isSea(m.p.x, m.p.z));
         }
       } else if (m.enemy && m.target === p0) {
