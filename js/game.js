@@ -112,8 +112,8 @@ const GAME = {
   // Contextual weapon flash hint toast
   weapToast: '', weapToastT: 0, weapToastWarn: false,
 
-  // Dual-Half Radial Wingman Command Wheel (Hold TAB + Mouse: Left=AI, Right=Formation)
-  wheelOpen: false, wheelX: 0, wheelY: 0, wheelSide: null, wheelSel: -1, wheelOpenT: 0, wheelLastCX: null, wheelLastCY: null, wheelClicked: false,
+  // Concentric Bullseye Radial Wingman Command Wheel (Hold TAB + Mouse: Inner 6 Orders + Outer 5 Formations)
+  wheelOpen: false, wheelX: 0, wheelY: 0, wheelRing: null, wheelSel: -1, wheelFormSel: -1, wheelOuterOpen: false, wheelOuterAnim: 0, wheelLatchedOrd: -1, wheelOpenT: 0, wheelLastCX: null, wheelLastCY: null, wheelClicked: false,
 
   // Progressive Guided Missile Seeker Lock-On
   target: null, targetGen: 0, lockProgress: 0, locked: false, wasLocked: false, seekSoundT: 0,
@@ -794,12 +794,13 @@ const GAME = {
     }
   },
 
-  /* ---- Dual-Half Radial Wingman Command Wheel Logic (Left = AI, Right = Formation) ---- */
+  /* ---- Concentric Bullseye Radial Wingman Command Wheel (Inner 6 Orders + Outer 5-Formation Target Ring) ---- */
   openWheel() {
     if (this.wheelOpen || this.state !== 'play' || this.paused || !this.alive || HUD.controlsOpen || HUD.settingsOpen || (HUD.hangarOpen || HUD.treeOpen || HUD.debugOpen || HUD.dbgAuthOpen)) return;
     this.wheelOpen = true;
     this.wheelX = 0; this.wheelY = 0;
-    this.wheelSide = null; this.wheelSel = -1;
+    this.wheelRing = null; this.wheelSel = -1; this.wheelFormSel = -1;
+    this.wheelOuterOpen = false; this.wheelOuterAnim = 0; this.wheelLatchedOrd = -1;
     this.wheelOpenT = T;
     this.wheelLastCX = null; this.wheelLastCY = null;
     this.wheelClicked = false;
@@ -808,51 +809,80 @@ const GAME = {
   },
   updateWheelSelection() {
     const dist = Math.hypot(this.wheelX, this.wheelY);
-    // Generous center hub deadzone prevents accidental selection when opening/tapping TAB
+    // Center hub deadzone prevents accidental selection when tapping TAB
     if (dist < 46) {
-      this.wheelSide = null;
+      this.wheelRing = null;
       this.wheelSel = -1;
+      this.wheelFormSel = -1;
+      this.wheelOuterOpen = false;
+      this.wheelLatchedOrd = -1;
       return;
     }
-    const halfStep = Math.PI / 5;
-    if (this.wheelX < 0) {
-      // Left semicircle: 5 AI combat orders (top -> bottom)
-      const ang = Math.atan2(-this.wheelX, -this.wheelY); // [0 .. PI]
-      this.wheelSide = 'ai';
-      this.wheelSel = clamp(Math.floor(ang / halfStep), 0, WHEEL_AI_ORDERS.length - 1);
+
+    let ang = Math.atan2(this.wheelX, -this.wheelY);
+    if (ang < 0) ang += TAU;
+
+    // Outer concentric formation target ring (only active once cursor touches a formation-capable inner order!)
+    if (this.wheelOuterOpen && dist >= 152 && this.wheelLatchedOrd >= 0) {
+      const nF = WHEEL_FORM_ORDERS.length;
+      const stepF = TAU / nF;
+      const fIdx = Math.floor(((ang + stepF * 0.5) % TAU) / stepF) % nF;
+      this.wheelRing = 'outer';
+      this.wheelSel = this.wheelLatchedOrd;
+      this.wheelFormSel = clamp(fIdx, 0, nF - 1);
+      return;
+    }
+
+    // Inner primary 6-sector combat order ring
+    const nO = WHEEL_AI_ORDERS.length;
+    const stepO = TAU / nO;
+    const oIdx = clamp(Math.floor(((ang + stepO * 0.5) % TAU) / stepO) % nO, 0, nO - 1);
+    const ord = WHEEL_AI_ORDERS[oIdx];
+    this.wheelRing = 'inner';
+    this.wheelSel = oIdx;
+    this.wheelFormSel = -1;
+
+    if (ord && ord.hasForm) {
+      if (!this.wheelOuterOpen) SFX.click();
+      this.wheelOuterOpen = true;
+      this.wheelLatchedOrd = oIdx;
     } else {
-      // Right semicircle: 5 Formation orders (top -> bottom)
-      const ang = Math.atan2(this.wheelX, -this.wheelY);  // [0 .. PI]
-      this.wheelSide = 'form';
-      this.wheelSel = clamp(Math.floor(ang / halfStep), 0, WHEEL_FORM_ORDERS.length - 1);
+      this.wheelOuterOpen = false;
+      this.wheelLatchedOrd = -1;
+      if (dist > 146) {
+        this.wheelX = this.wheelX / dist * 146;
+        this.wheelY = this.wheelY / dist * 146;
+      }
     }
   },
   applyWheelHover() {
-    if (this.wheelSide === 'ai' && this.wheelSel >= 0 && this.wheelSel < WHEEL_AI_ORDERS.length) {
-      const ord = WHEEL_AI_ORDERS[this.wheelSel];
-      if (SQUAD.order !== ord.id) {
-        SQUAD.setOrder(ord.id);
+    if (this.wheelSel < 0 || this.wheelSel >= WHEEL_AI_ORDERS.length) return false;
+    const ord = WHEEL_AI_ORDERS[this.wheelSel];
+    let changed = false;
+
+    if (this.wheelRing === 'outer' && this.wheelFormSel >= 0 && this.wheelFormSel < WHEEL_FORM_ORDERS.length) {
+      const fm = WHEEL_FORM_ORDERS[this.wheelFormSel];
+      if (SQUAD.order !== ord.id) { SQUAD.setOrder(ord.id); changed = true; }
+      if (SQUAD.form !== fm.id) { SQUAD.setFormation(fm.id); changed = true; }
+      if (changed) {
         SFX.radio();
         HUD.updateBadges();
-        this.pushFeed(`ИИ КРЫЛА: ${ord.label}`, 'ally');
+        this.pushFeed(`КРЫЛО: ${ord.label} · ${fm.label}`, 'ally');
       } else {
         SFX.click();
       }
       return true;
     }
-    if (this.wheelSide === 'form' && this.wheelSel >= 0 && this.wheelSel < WHEEL_FORM_ORDERS.length) {
-      const fm = WHEEL_FORM_ORDERS[this.wheelSel];
-      if (SQUAD.form !== fm.id) {
-        SQUAD.setFormation(fm.id);
-        SFX.radio();
-        HUD.updateBadges();
-        this.pushFeed(`СТРОЙ КРЫЛА: ${fm.label}`, 'ally');
-      } else {
-        SFX.click();
-      }
-      return true;
+
+    if (SQUAD.order !== ord.id) {
+      SQUAD.setOrder(ord.id);
+      SFX.radio();
+      HUD.updateBadges();
+      this.pushFeed(ord.hasForm ? `КРЫЛО: ${ord.label} · ${SQUAD_FORMATIONS[SQUAD.form]}` : `ИИ КРЫЛА: ${ord.label}`, 'ally');
+    } else {
+      SFX.click();
     }
-    return false;
+    return true;
   },
   closeWheel(confirm) {
     if (!this.wheelOpen) return;
@@ -861,7 +891,8 @@ const GAME = {
     }
     this.wheelOpen = false;
     this.wheelX = 0; this.wheelY = 0;
-    this.wheelSide = null; this.wheelSel = -1;
+    this.wheelRing = null; this.wheelSel = -1; this.wheelFormSel = -1;
+    this.wheelOuterOpen = false; this.wheelOuterAnim = 0; this.wheelLatchedOrd = -1;
     this.wheelLastCX = null; this.wheelLastCY = null;
     this.wheelClicked = false;
   },
@@ -1253,7 +1284,7 @@ const GAME = {
           dy = e.movementY * 0.85;
         } else {
           if (this.wheelLastCX != null) {
-            const invU = 0.95 / (HUD.uiScale || 1);
+            const invU = 0.95 / ((HUD.uiScale || 1) * (HUD.wheelScale || 1));
             dx = (e.clientX - this.wheelLastCX) * invU;
             dy = (e.clientY - this.wheelLastCY) * invU;
           }
@@ -1263,7 +1294,8 @@ const GAME = {
         this.wheelX += dx;
         this.wheelY += dy;
         const d = Math.hypot(this.wheelX, this.wheelY);
-        if (d > 170) { this.wheelX = this.wheelX / d * 170; this.wheelY = this.wheelY / d * 170; }
+        const maxR = this.wheelOuterOpen ? 230 : 146;
+        if (d > maxR) { this.wheelX = this.wheelX / d * maxR; this.wheelY = this.wheelY / d * maxR; }
         this.updateWheelSelection();
         return;
       }
@@ -1330,9 +1362,9 @@ const GAME = {
         if (e.button === 0) {
           if (this.applyWheelHover()) {
             this.wheelClicked = true;
-            // Re-center virtual cursor so player can immediately pick the other half if desired
-            this.wheelX = 0; this.wheelY = 0;
-            this.wheelSide = null; this.wheelSel = -1;
+            if (this.wheelRing === 'outer' || !this.wheelOuterOpen) {
+              this.closeWheel(false);
+            }
           }
         } else if (e.button === 2) {
           this.closeWheel(false);
@@ -2444,6 +2476,11 @@ const GAME = {
 
     if (this.state !== 'play') return;
 
+    if (this.wheelOpen) {
+      const wTgt = this.wheelOuterOpen ? 1 : 0;
+      this.wheelOuterAnim += (wTgt - this.wheelOuterAnim) * Math.min(1, dt * 16);
+      if (Math.abs(this.wheelOuterAnim - wTgt) < 0.005) this.wheelOuterAnim = wTgt;
+    } else if (this.wheelOuterAnim > 0) this.wheelOuterAnim = 0;
     if (this.hitMarkT > 0) this.hitMarkT -= dt;
     if (this.flashT > 0) this.flashT -= dt;
     if (this.weapToastT > 0) this.weapToastT = Math.max(0, this.weapToastT - dt);

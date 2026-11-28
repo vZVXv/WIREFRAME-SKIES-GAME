@@ -10,20 +10,21 @@ const CTRL_KEY_OLD = 'wireframeSkies.controls.v1';
 const HANGAR_KEY = 'wireframeSkies.hangar.v4';
 const PROFILE_KEY = 'wireframeSkies.profile.v1';
 
-/* ---- Dual-Half Radial Wingman Command Menu (Hold TAB + Mouse): Left = AI Orders, Right = Formations (1 Fixed per Half) ---- */
+/* ---- Concentric Bullseye Radial Wingman Wheel (Hold TAB + Mouse): Inner 6 Orders + Outer 5-Formation Ring on Formation Orders ---- */
 const WHEEL_AI_ORDERS = [
   { id: 'attack', label: 'АТАКА ЦЕЛИ',   sub: 'ФОКУС НА ЦЕЛЬ' },
   { id: 'cover',  label: 'ПРИКРЫТИЕ',    sub: 'ОХРАНА ХВОСТА' },
   { id: 'free',   label: 'СВОБ. ОХОТА',  sub: 'АВТОНОМИЯ' },
   { id: 'ground', label: 'ПО НАЗЕМНЫМ',  sub: 'ФЛОТ И ПВО' },
-  { id: 'form',   label: 'ТОЛЬКО СТРОЙ', sub: 'БЕЗ ОГНЯ' }
+  { id: 'escort', label: 'БОЕВОЙ СТРОЙ', sub: 'СТРОЙ + ОГОНЬ', hasForm: true },
+  { id: 'form',   label: 'ТОЛЬКО СТРОЙ', sub: 'БЕЗ ОГНЯ',      hasForm: true }
 ];
 const WHEEL_FORM_ORDERS = [
-  { id: 'finger',  label: 'КЛИН',    sub: 'БОЕВОЙ СТРОЙ' },
-  { id: 'diamond', label: 'РОМБ',    sub: 'ПЛОТНАЯ ГРУППА' },
-  { id: 'echelon', label: 'ПЕЛЕНГ',  sub: 'УСТУП ВПРАВО' },
-  { id: 'abreast', label: 'ФРОНТ',   sub: 'В ШЕРЕНГУ' },
-  { id: 'trail',   label: 'КОЛОННА', sub: 'ГУСЬКОМ' }
+  { id: 'finger',  label: 'КЛИН',    sub: 'V-СТРОЙ',        dots: [[0, -6], [-6, 1], [6, 1], [11, 7]] },
+  { id: 'diamond', label: 'РОМБ',    sub: 'ПЛОТНАЯ ГРУППА', dots: [[0, -7], [-6, 0], [6, 0], [0, 7]] },
+  { id: 'echelon', label: 'ПЕЛЕНГ',  sub: 'УСТУП ВПРАВО',   dots: [[-8, -6], [-3, -2], [2, 2], [7, 6]] },
+  { id: 'abreast', label: 'ФРОНТ',   sub: 'В ШЕРЕНГУ',      dots: [[-9, 0], [-3, 0], [3, 0], [9, 0]] },
+  { id: 'trail',   label: 'КОЛОННА', sub: 'ГУСЬКОМ',        dots: [[0, -8], [0, -3], [0, 2], [0, 7]] }
 ];
 
 /* ---- 12 Playable Aircraft with Model-Specific Hardpoint Slots (1..5), Exact Blueprint Mounts & Restricted Arsenals ---- */

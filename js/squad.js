@@ -73,6 +73,7 @@ const SQUAD_ORDERS = {
   cover:  'ПРИКРЫТИЕ',
   free:   'СВОБ. ОХОТА',
   ground: 'ПО НАЗЕМНЫМ',
+  escort: 'БОЕВОЙ СТРОЙ',
   form:   'ТОЛЬКО СТРОЙ'
 };
 const SQUAD_FORMATIONS = {
@@ -160,7 +161,7 @@ const SQUAD = {
     const tailThreat = ord === 'cover' ? this.findTailThreat(p0) : null;
     for (let i = 1; i < this.planes.length; i++) {
       const p = this.planes[i];
-      if (ord === 'form') {
+      if (ord === 'form' || ord === 'escort') {
         this.release(p); p.mode = 'rejoin'; p.man = null;
       } else if (ord === 'attack') {
         this.release(p);
@@ -239,9 +240,11 @@ const SQUAD = {
       const p = this.planes[i];
       if (playerMode && this.order === 'form') {
         this.keepSlot(p, dt);
+      } else if (playerMode && this.order === 'escort') {
+        this.escortFormation(p, dt);
       } else if (fighting && p.mode !== 'form') {
         this.fight(p, dt);
-      } else if (playerMode && fighting && this.order !== 'form') {
+      } else if (playerMode && fighting && this.order !== 'form' && this.order !== 'escort') {
         p.mode = 'reposition'; p.modeT = 0.2;
         this.fight(p, dt);
       } else {
@@ -271,6 +274,60 @@ const SQUAD = {
     const far = this.follow(p, ROUTE.slot((useSpread ? COMBAT_SPREAD : FORMATIONS[this.form])[p.idx], _sl), ROUTE.fwd, ROUTE.speed);
     p.rateMul = far > 40 ? 1.6 : 1;
     if (p.mode !== 'form' && far < 25) p.mode = 'form';
+  },
+  /* БОЕВОЙ СТРОЙ: wingmen hold the selected formation tightly beside the player and engage enemies passing in range */
+  escortFormation(p, dt) {
+    p.cd -= dt;
+    p.gunCd = Math.max(0, (p.gunCd || 0) - dt);
+    if (p.evadeAt > 0 && T >= p.evadeAt) {
+      p.evadeAt = -1; p.flareT = 1.3;
+      if (MANEUVERS.breakTurn.need(p)) p.maneuver('breakTurn', MANEUVERS.breakTurn.segs(p.speed, Math.random() < 0.5 ? 1 : -1));
+    }
+    this.keepSlot(p, dt);
+    if (!this.firing || p.maneuvering) return;
+
+    const p0 = this.planes[0];
+    // Pick best target within formation engagement envelope (prioritize tail threats & player's locked target)
+    let best = null, bestS = Infinity;
+    for (const e of ENEMIES.list) {
+      if (!e.alive || e.hp - e.incoming <= 0) continue;
+      const d = p.pos.distanceTo(e.pos);
+      if (d < 22 || d > 290) continue;
+      _tg.subVectors(e.pos, p.pos).normalize();
+      const dot = p.dir.dot(_tg);
+      const isTail = e.tailGunT > 0 && e.target === p0;
+      if (!isTail && dot < 0.42) continue;
+      let s = d + (1 - dot) * 140;
+      if (isTail) s -= 600;
+      else if (typeof GAME !== 'undefined' && GAME.target === e) s -= 180;
+      if (s < bestS) { bestS = s; best = e; }
+    }
+    if (!best) return;
+
+    const dBest = p.pos.distanceTo(best.pos);
+    _tg.subVectors(best.pos, p.pos).normalize();
+    const aim = p.dir.dot(_tg);
+    if (p.cd <= 0 && dBest < 275 && aim > 0.48) {
+      _fp.copy(p.pos).addScaledVector(p.dir, 3).addScaledVector(p.up, -0.6);
+      const isTail = best.tailGunT > 0 && best.target === p0;
+      const m = MISSILES.fire({
+        p: _fp, d: _tg, speed: p.speed + 12, target: best, hit: true,
+        maxSpeed: 98, turn: 5.2, accel: 76, burnTime: 2.9, maxLife: 7.5,
+        coverWing: isTail ? (p.idx + 1) : 0,
+        onHit: () => { best.incoming = Math.max(0, best.incoming - 1); ENEMIES.damage(best, 1); }
+      });
+      if (m) {
+        p.cd = rand(2.2, 3.6);
+        best.incoming++; this.shots++; p.last = best; p.lastGen = best.gen;
+        GLOW.spawn(_fp, { c: PAL.missile, s: 3, life: 0.25 });
+      }
+    } else if (!best.ground && p.gunCd <= 0 && dBest < 120 && aim > 0.88) {
+      p.gunCd = rand(0.42, 0.72);
+      const prevT = p.target;
+      p.target = best;
+      this.guns(p, false);
+      p.target = prevT;
+    }
   },
   follow(p, at, fwd, speed) {
     const err = _tg.subVectors(at, p.pos), along = err.dot(fwd), far = err.length();

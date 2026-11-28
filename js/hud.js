@@ -165,7 +165,7 @@ const HUD = {
   creditsOpen: false,
   langModal: {}, eaModal: {}, langOpen: false, eaOpen: false, callsignOpen: false, callsignPrompted: false,
   dbg: {}, dbgAuth: {}, debugOpen: false, dbgAuthOpen: false, debugAuthed: false, debugWasPaused: false, dbgCount: 2, dbgAce: false,
-  hCanvas: null, hCtx: null, hW: 0, hH: 0, hPR: 1, uiScale: 1, radarScale: 1,
+  hCanvas: null, hCtx: null, hW: 0, hH: 0, hPR: 1, uiScale: 1, radarScale: 1, wheelScale: 1,
   rCanvas: null, rCtx: null, rSize: 164,
   rMap: null, rMapCtx: null, rMapImg: null, rMapT: 0, rMapRange: 0,
   radarIdx: 1,
@@ -196,11 +196,14 @@ const HUD = {
     const uMul = clamp((a11y.uiScale || 100) / 100, 0.80, 1.50);
     const fMul = clamp((a11y.fontScale || 100) / 100, 1.00, 1.50);
     const rMul = clamp((a11y.radarScale || 100) / 100, 0.80, 1.80);
+    const wMul = clamp((a11y.wheelScale || 100) / 100, 0.80, 1.60);
     const baseU = clamp(Math.min(rawH / 1080, rawW / 1600), 0.62, 2.25);
     const u = clamp(baseU * uMul, 0.55, 2.65);
     this.uiScale = u;
     this.fontScale = fMul;
     this.radarScale = rMul;
+    const vh = rawH / u, vw = rawW / u;
+    this.wheelScale = Math.min(wMul, Math.max(0.75, (Math.min(vw, vh) * 0.46) / 254));
     document.documentElement.style.setProperty('--ui', u.toFixed(4));
     document.documentElement.style.setProperty('--fs', fMul.toFixed(4));
     document.documentElement.style.setProperty('--radar', rMul.toFixed(4));
@@ -256,7 +259,7 @@ const HUD = {
           <button class="menu-btn" id="mBtnCredits"><span>✦ АВТОРЫ</span><small>О ПРОЕКТЕ</small></button>
         </div>
         <div class="menu-hint menu-ver">
-          ВЕРСИЯ ИГРЫ: <b>${window.GAME_VERSION || 'BETA v3.0.8 · СБОРКА 139'}</b>
+          ВЕРСИЯ ИГРЫ: <b>${window.GAME_VERSION || 'BETA v3.1.2 · СБОРКА 143'}</b>
         </div>
       </div>
       <div class="menu-corner-bar" id="menuCorner">
@@ -583,7 +586,7 @@ const HUD = {
     this.el.badges.innerHTML = `
       <span class="hud-badge">${GAME.aircraft.name.split(' ')[0]}</span>
       ${GAME.activeTuning.some(Boolean) ? `<span class="hud-badge" style="border-color:rgba(255,230,160,.65);color:#ffe6a0">⚙ ${GAME.activeTuning.filter(Boolean).map(id => TUNING_BY_ID[id].short).join(' · ')}</span>` : ''}
-      <span class="hud-badge">[TAB] ИИ: ${ordTxt} · СТРОЙ: ${fmtTxt}</span>
+      <span class="hud-badge">${(SQUAD.order === 'form' || SQUAD.order === 'escort') ? `[TAB] КРЫЛО: ${ordTxt} · ${fmtTxt}` : `[TAB] КРЫЛО: ${ordTxt}`}</span>
       <span class="hud-badge">[C] КАМЕРА: ${CAM_LABELS[GAME.camMode]}</span>
       ${GAME.padlock ? '<span class="hud-badge" style="border-color:#ffe6a0;color:#ffe6a0">[V] СЛЕЖЕНИЕ</span>' : ''}
       <span class="hud-badge"${wxStyle}>ПОГОДА: ${wx}</span>
@@ -854,163 +857,275 @@ const HUD = {
     ctx.restore();
   },
 
-  /* ---- Dual-Half Split Radial Wingman Command Wheel (Left = AI Orders, Right = Formations, 1 Fixed per Half) ---- */
+  /* ---- Concentric Bullseye Radial Wingman Wheel (Inner 6 Orders + Blooming Outer 5-Formation Target Ring) ---- */
   drawWingmanWheel(ctx, cx, cy, G, G_DIM, G_GLOW, hr, hg, hb) {
-    const outerR = 184, innerR = 54, split = 11;
-    const halfStep = Math.PI / 5;
+    const hubR = 50, innerOutR = 146;
+    const outerInR = 156, outerOutR = 232;
     const AMBER = CFG.colors.flare;
-    const lr = (innerR + outerR) * 0.565;
+    const CYAN = CFG.colors.ally;
+    const aAnim = clamp(GAME.wheelOuterAnim || 0, 0, 1);
+    const easeA = 1 - Math.pow(1 - aAnim, 3);
+    const curOuterOutR = lerp(innerOutR + 6, outerOutR, easeA);
+    const curOuterInR  = lerp(innerOutR + 2, outerInR, easeA);
+    const bgR = aAnim > 0.02 ? (curOuterOutR + 10) : (innerOutR + 10);
 
+    const ws = this.wheelScale || 1;
+    const hc = !!(CFG.a11y && CFG.a11y.highContrast);
     ctx.save();
-    // Subtle translucent backdrop behind both halves
-    ctx.fillStyle = 'rgba(2, 9, 11, 0.78)';
+    if (Math.abs(ws - 1) > 0.005) {
+      ctx.translate(cx, cy);
+      ctx.scale(ws, ws);
+      ctx.translate(-cx, -cy);
+    }
+    // Circular tactical backdrop
+    ctx.fillStyle = hc ? 'rgba(0, 6, 10, 0.94)' : 'rgba(2, 9, 12, 0.80)';
     ctx.beginPath();
-    ctx.arc(cx - split, cy, outerR + 10, Math.PI * 0.5, Math.PI * 1.5);
-    ctx.arc(cx + split, cy, outerR + 10, -Math.PI * 0.5, Math.PI * 0.5);
-    ctx.closePath();
+    ctx.arc(cx, cy, bgR, 0, TAU);
     ctx.fill();
 
-    // Vertical divider line separating the 2 halves
-    ctx.strokeStyle = `rgba(${hr},${hg},${hb},0.34)`;
-    ctx.lineWidth = 1.2;
-    ctx.setLineDash([5, 5]);
+    // Subtle bullseye target guide ring around inner wheel
+    ctx.strokeStyle = `rgba(${hr},${hg},${hb},0.28)`;
+    ctx.lineWidth = 1.1;
+    ctx.setLineDash([4, 4]);
     ctx.beginPath();
-    ctx.moveTo(cx, cy - outerR - 14); ctx.lineTo(cx, cy - innerR + 4);
-    ctx.moveTo(cx, cy + innerR - 4);  ctx.lineTo(cx, cy + outerR + 14);
+    ctx.arc(cx, cy, innerOutR + 4, 0, TAU);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Half headers (Left: ПРИКАЗЫ ИИ | Right: ПРИКАЗЫ СТРОЯ)
-    ctx.font = '700 11px "Bahnschrift", Consolas, monospace';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = GAME.wheelSide === 'ai' ? '#ffffff' : G;
-    ctx.textAlign = 'right';
-    ctx.fillText('◄ ПРИКАЗЫ ИИ', cx - 22, cy - outerR - 16);
-    ctx.fillStyle = GAME.wheelSide === 'form' ? '#ffffff' : G;
-    ctx.textAlign = 'left';
-    ctx.fillText('ПРИКАЗЫ СТРОЯ ►', cx + 22, cy - outerR - 16);
+    // 1. OUTER CONCENTRIC TARGET RING — 5 Formations (blooms smoothly when hovering БОЕВОЙ СТРОЙ / ТОЛЬКО СТРОЙ!)
+    if (aAnim > 0.02) {
+      const nF = WHEEL_FORM_ORDERS.length;
+      const stepF = TAU / nF;
+      const lrF = (curOuterInR + curOuterOutR) * 0.5;
+      const latchedOrd = GAME.wheelLatchedOrd >= 0 ? WHEEL_AI_ORDERS[GAME.wheelLatchedOrd] : null;
 
-    const drawHalf = (side, list, fixedId, xOff) => {
-      const hcx = cx + xOff;
-      for (let i = 0; i < list.length; i++) {
-        const item = list[i];
-        const isHov = GAME.wheelSide === side && GAME.wheelSel === i;
-        const isFix = item.id === fixedId;
-
-        let aStart, aEnd, aMid;
-        if (side === 'ai') {
-          // Left half: top (-PI/2) going counter-clockwise to bottom (-3*PI/2)
-          aStart = -Math.PI * 0.5 - (i + 1) * halfStep + 0.028;
-          aEnd   = -Math.PI * 0.5 - i * halfStep - 0.028;
-          aMid   = -Math.PI * 0.5 - (i + 0.5) * halfStep;
-        } else {
-          // Right half: top (-PI/2) going clockwise to bottom (+PI/2)
-          aStart = -Math.PI * 0.5 + i * halfStep + 0.028;
-          aEnd   = -Math.PI * 0.5 + (i + 1) * halfStep - 0.028;
-          aMid   = -Math.PI * 0.5 + (i + 0.5) * halfStep;
-        }
+      ctx.save();
+      ctx.globalAlpha = clamp(aAnim * 1.15, 0, 1);
+      for (let i = 0; i < nF; i++) {
+        const item = WHEEL_FORM_ORDERS[i];
+        const aMid = -Math.PI * 0.5 + i * stepF;
+        const aStart = aMid - stepF * 0.5 + 0.024;
+        const aEnd   = aMid + stepF * 0.5 - 0.024;
+        const isHov = GAME.wheelRing === 'outer' && GAME.wheelFormSel === i;
+        const isFix = item.id === SQUAD.form;
 
         ctx.beginPath();
-        ctx.arc(hcx, cy, outerR, aStart, aEnd);
-        ctx.arc(hcx, cy, innerR, aEnd, aStart, true);
+        ctx.arc(cx, cy, curOuterOutR, aStart, aEnd);
+        ctx.arc(cx, cy, curOuterInR, aEnd, aStart, true);
         ctx.closePath();
 
         if (isHov) {
-          ctx.fillStyle = `rgba(${hr},${hg},${hb},0.34)`;
+          ctx.fillStyle = 'rgba(79, 212, 255, 0.30)';
           ctx.strokeStyle = '#ffffff';
           ctx.lineWidth = 2.2;
         } else if (isFix) {
           ctx.fillStyle = 'rgba(255, 224, 130, 0.16)';
           ctx.strokeStyle = AMBER;
-          ctx.lineWidth = 2.0;
+          ctx.lineWidth = 1.8;
         } else {
-          ctx.fillStyle = 'rgba(6, 20, 18, 0.68)';
-          ctx.strokeStyle = G_DIM;
+          ctx.fillStyle = 'rgba(4, 16, 20, 0.78)';
+          ctx.strokeStyle = 'rgba(79, 212, 255, 0.45)';
           ctx.lineWidth = 1.1;
         }
         ctx.fill();
         ctx.stroke();
 
-        // Outer bright arc accent for the 1 fixed active command in this half
         if (isFix) {
           ctx.save();
           ctx.strokeStyle = AMBER;
-          ctx.lineWidth = 3.5;
+          ctx.lineWidth = 3.2;
           ctx.beginPath();
-          ctx.arc(hcx, cy, outerR - 2.5, aStart + 0.02, aEnd - 0.02);
+          ctx.arc(cx, cy, curOuterOutR - 2.5, aStart + 0.02, aEnd - 0.02);
           ctx.stroke();
           ctx.restore();
         }
 
-        // Sector text label
-        const lx = hcx + Math.cos(aMid) * lr;
-        const ly = cy + Math.sin(aMid) * lr;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
+        // Formation label + mini 4-plane wireframe pattern diagram
+        if (aAnim > 0.35) {
+          const lx = cx + Math.cos(aMid) * lrF;
+          const ly = cy + Math.sin(aMid) * lrF;
+          const dots = item.dots;
+          if (dots) {
+            const dCol = isHov ? '#ffffff' : isFix ? AMBER : CYAN;
+            ctx.fillStyle = dCol;
+            for (let k = 0; k < dots.length; k++) {
+              const dx = lx + dots[k][0], dy = ly - 15 + dots[k][1] * 0.75;
+              ctx.beginPath();
+              ctx.moveTo(dx, dy - 2.6); ctx.lineTo(dx + 2.2, dy + 2.2); ctx.lineTo(dx - 2.2, dy + 2.2);
+              ctx.closePath(); ctx.fill();
+            }
+          }
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = isHov ? '#ffffff' : isFix ? AMBER : '#d8f6ff';
+          ctx.font = (isHov || isFix)
+            ? '700 11px "Bahnschrift", Consolas, monospace'
+            : '600 10.5px "Bahnschrift", Consolas, monospace';
+          ctx.fillText(isFix ? `● ${item.label}` : item.label, lx, ly + 4);
 
-        ctx.fillStyle = isHov ? '#ffffff' : isFix ? AMBER : G;
-        ctx.font = (isHov || isFix)
-          ? '700 11.5px "Bahnschrift", Consolas, monospace'
-          : '600 10.5px "Bahnschrift", Consolas, monospace';
-        ctx.fillText(isFix ? `● ${item.label}` : item.label, lx, ly - 6);
-
-        ctx.font = '600 9px "Bahnschrift", Consolas, monospace';
-        ctx.fillStyle = isHov ? '#eafff0' : isFix ? '#fff4cc' : G_DIM;
-        ctx.fillText(item.sub, lx, ly + 7);
+          ctx.font = '600 8.5px "Bahnschrift", Consolas, monospace';
+          ctx.fillStyle = isHov ? '#eaffff' : isFix ? '#fff4cc' : 'rgba(180, 232, 255, 0.72)';
+          ctx.fillText(item.sub, lx, ly + 16);
+        }
       }
-    };
 
-    drawHalf('ai', WHEEL_AI_ORDERS, SQUAD.order, -split);
-    drawHalf('form', WHEEL_FORM_ORDERS, SQUAD.form, split);
+      // Header above outer ring indicating which formation order is being configured
+      if (latchedOrd) {
+        ctx.font = '700 11px "Bahnschrift", Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillStyle = CYAN;
+        ctx.fillText(`◎ ФОРМАЦИЯ · ${latchedOrd.label}`, cx, cy - curOuterOutR - 10);
+      }
+      ctx.restore();
+    } else {
+      // Standard top header above primary ring
+      ctx.font = '700 11px "Bahnschrift", Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillStyle = G;
+      ctx.fillText('ПРИКАЗЫ КРЫЛА', cx, cy - innerOutR - 12);
+    }
 
-    // Center Status Hub (shows both fixed orders when in deadzone, or hovered selection)
+    // 2. INNER PRIMARY RING — 6 Cohesive Combat Orders
+    const nO = WHEEL_AI_ORDERS.length;
+    const stepO = TAU / nO;
+    const lrO = (hubR + innerOutR) * 0.525;
+
+    for (let i = 0; i < nO; i++) {
+      const item = WHEEL_AI_ORDERS[i];
+      const aMid = -Math.PI * 0.5 + i * stepO;
+      const aStart = aMid - stepO * 0.5 + 0.026;
+      const aEnd   = aMid + stepO * 0.5 - 0.026;
+      const isHovInner = GAME.wheelRing === 'inner' && GAME.wheelSel === i;
+      const isLatched  = GAME.wheelOuterOpen && GAME.wheelLatchedOrd === i;
+      const isFix      = item.id === SQUAD.order;
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, innerOutR, aStart, aEnd);
+      ctx.arc(cx, cy, hubR, aEnd, aStart, true);
+      ctx.closePath();
+
+      if (isHovInner) {
+        ctx.fillStyle = `rgba(${hr},${hg},${hb},0.34)`;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.2;
+      } else if (isLatched) {
+        ctx.fillStyle = 'rgba(79, 212, 255, 0.22)';
+        ctx.strokeStyle = CYAN;
+        ctx.lineWidth = 2.2;
+      } else if (isFix) {
+        ctx.fillStyle = 'rgba(255, 224, 130, 0.16)';
+        ctx.strokeStyle = AMBER;
+        ctx.lineWidth = 1.9;
+      } else {
+        ctx.fillStyle = 'rgba(6, 20, 18, 0.74)';
+        ctx.strokeStyle = G_DIM;
+        ctx.lineWidth = 1.1;
+      }
+      ctx.fill();
+      ctx.stroke();
+
+      // Active order accent arc
+      if (isFix) {
+        ctx.save();
+        ctx.strokeStyle = AMBER;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerOutR - 2.5, aStart + 0.02, aEnd - 0.02);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Outward chevron indicator on formation-capable orders (hints that pushing outward opens the 2nd target ring!)
+      if (item.hasForm) {
+        const cr = innerOutR - 9;
+        const rx = cx + Math.cos(aMid) * cr, ry = cy + Math.sin(aMid) * cr;
+        ctx.save();
+        ctx.translate(rx, ry);
+        ctx.rotate(aMid);
+        ctx.strokeStyle = (isHovInner || isLatched) ? '#ffffff' : CYAN;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-2.5, -4); ctx.lineTo(2.5, 0); ctx.lineTo(-2.5, 4);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Sector text label
+      const lx = cx + Math.cos(aMid) * lrO;
+      const ly = cy + Math.sin(aMid) * lrO;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      ctx.fillStyle = (isHovInner || isLatched) ? '#ffffff' : isFix ? AMBER : G;
+      ctx.font = (isHovInner || isLatched || isFix)
+        ? '700 10.5px "Bahnschrift", Consolas, monospace'
+        : '600 10px "Bahnschrift", Consolas, monospace';
+      ctx.fillText(isFix ? `● ${item.label}` : item.label, lx, ly - 5.5);
+
+      ctx.font = '600 8.5px "Bahnschrift", Consolas, monospace';
+      ctx.fillStyle = (isHovInner || isLatched) ? '#eafff0' : isFix ? '#fff4cc' : G_DIM;
+      ctx.fillText(item.sub, lx, ly + 6.5);
+    }
+
+    // 3. CENTER STATUS HUB
     ctx.beginPath();
-    ctx.arc(cx, cy, innerR - 4, 0, TAU);
-    ctx.fillStyle = 'rgba(2, 11, 10, 0.95)';
+    ctx.arc(cx, cy, hubR - 4, 0, TAU);
+    ctx.fillStyle = 'rgba(2, 11, 10, 0.96)';
     ctx.fill();
-    ctx.strokeStyle = GAME.wheelSide ? G : AMBER;
+    ctx.strokeStyle = GAME.wheelRing === 'outer' ? CYAN : GAME.wheelRing ? G : AMBER;
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    if (GAME.wheelSide === 'ai' && GAME.wheelSel >= 0) {
+    if (GAME.wheelRing === 'outer' && GAME.wheelFormSel >= 0 && GAME.wheelSel >= 0) {
+      ctx.fillStyle = CYAN;
+      ctx.font = '700 9px "Bahnschrift", Consolas, monospace';
+      ctx.fillText(WHEEL_AI_ORDERS[GAME.wheelSel].label, cx, cy - 8);
       ctx.fillStyle = '#ffffff';
-      ctx.font = '700 10px "Bahnschrift", Consolas, monospace';
-      ctx.fillText('ИИ КРЫЛА', cx, cy - 10);
-      ctx.fillStyle = G;
-      ctx.font = '700 10.5px "Bahnschrift", Consolas, monospace';
-      ctx.fillText(WHEEL_AI_ORDERS[GAME.wheelSel].label, cx, cy + 5);
-    } else if (GAME.wheelSide === 'form' && GAME.wheelSel >= 0) {
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '700 10px "Bahnschrift", Consolas, monospace';
-      ctx.fillText('СТРОЙ', cx, cy - 10);
-      ctx.fillStyle = G;
       ctx.font = '700 11px "Bahnschrift", Consolas, monospace';
-      ctx.fillText(WHEEL_FORM_ORDERS[GAME.wheelSel].label, cx, cy + 5);
+      ctx.fillText(WHEEL_FORM_ORDERS[GAME.wheelFormSel].label, cx, cy + 7);
+    } else if (GAME.wheelRing === 'inner' && GAME.wheelSel >= 0) {
+      const o = WHEEL_AI_ORDERS[GAME.wheelSel];
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 9.5px "Bahnschrift", Consolas, monospace';
+      ctx.fillText(o.label, cx, cy - 7);
+      ctx.fillStyle = o.hasForm ? CYAN : G;
+      ctx.font = '700 9px "Bahnschrift", Consolas, monospace';
+      ctx.fillText(o.hasForm ? `◎ ${SQUAD_FORMATIONS[SQUAD.form]}` : o.sub, cx, cy + 8);
     } else {
       const curAi = SQUAD_ORDERS[SQUAD.order] || 'СВОБ. ОХОТА';
-      const curFm = SQUAD_FORMATIONS[SQUAD.form] || 'КЛИН';
+      const hasF = SQUAD.order === 'form' || SQUAD.order === 'escort';
       ctx.fillStyle = AMBER;
       ctx.font = '700 9px "Bahnschrift", Consolas, monospace';
-      ctx.fillText('● ' + curAi.slice(0, 11), cx, cy - 8);
-      ctx.fillStyle = G;
-      ctx.fillText('● ' + curFm, cx, cy + 8);
+      ctx.fillText('● ' + curAi.slice(0, 12), cx, hasF ? cy - 7 : cy);
+      if (hasF) {
+        ctx.fillStyle = CYAN;
+        ctx.fillText('◎ ' + (SQUAD_FORMATIONS[SQUAD.form] || 'КЛИН'), cx, cy + 8);
+      }
     }
 
-    // Virtual cursor ray + reticle dot
-    const px = cx + clamp(GAME.wheelX, -outerR, outerR);
-    const py = cy + clamp(GAME.wheelY, -outerR, outerR);
-    ctx.strokeStyle = GAME.wheelSide ? '#ffffff' : G_DIM;
+    // 4. VIRTUAL CURSOR RAY + RETICLE DOT
+    const maxVisR = aAnim > 0.05 ? curOuterOutR : innerOutR;
+    const dCur = Math.hypot(GAME.wheelX, GAME.wheelY);
+    const clampedD = Math.min(dCur, maxVisR);
+    const px = dCur > 1e-4 ? cx + (GAME.wheelX / dCur) * clampedD : cx;
+    const py = dCur > 1e-4 ? cy + (GAME.wheelY / dCur) * clampedD : cy;
+    ctx.strokeStyle = GAME.wheelRing === 'outer' ? CYAN : GAME.wheelRing ? '#ffffff' : G_DIM;
     ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(px, py); ctx.stroke();
     ctx.fillStyle = '#ffffff';
     ctx.beginPath(); ctx.arc(px, py, 4.2, 0, TAU); ctx.fill();
 
-    // Clean bottom micro-hint under the wheel
+    // 5. BOTTOM MICRO-HINT
     ctx.fillStyle = G_DIM;
     ctx.font = '600 10px "Bahnschrift", Consolas, monospace';
-    ctx.fillText('[ЛКМ] ЗАФИКСИРОВАТЬ · ОТПУСТИ [TAB] ПРИМЕНИТЬ · [ПКМ] ОТМЕНА', cx, cy + outerR + 22);
+    const hintTxt = GAME.wheelOuterOpen
+      ? 'ВЫВЕДИ КУРСОР НА ВНЕШНИЙ КРУГ ДЛЯ ФОРМАЦИИ · ОТПУСТИ [TAB] · [ПКМ] ОТМЕНА'
+      : 'НАВЕДИ НА «СТРОЙ» ДЛЯ ВТОРОГО КРУГА ФОРМАЦИЙ · ОТПУСТИ [TAB] · [ПКМ] ОТМЕНА';
+    ctx.fillText(hintTxt, cx, cy + bgR + 14);
 
     ctx.restore();
   },

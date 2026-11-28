@@ -2219,11 +2219,24 @@ body.mode-wallpaper .hud-autopilot { display: block; opacity: 1; visibility: vis
 .a11y-quick-txt strong { font-size: calc(12.5px * var(--fs)); letter-spacing: .11em; color: #ffffff; }
 .a11y-quick-txt small  { font-size: calc(11px * var(--fs)); color: rgba(207, 232, 218, .84); line-height: 1.4; }
 .a11y-quick-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.a11y-preset-4k {
+  border-color: #4fd4ff !important; color: #dff8ff !important;
+  background: rgba(79, 212, 255, .16) !important; font-weight: bold;
+}
+.a11y-preset-4k:hover { background: rgba(79, 212, 255, .30) !important; color: #ffffff !important; }
+.a11y-preset-4k.active {
+  background: rgba(79, 212, 255, .34) !important; color: #ffffff !important;
+  box-shadow: 0 0 16px rgba(79, 212, 255, .45);
+}
 .a11y-preset-btn {
   border-color: #ffe6a0 !important; color: #fff6d6 !important;
   background: rgba(255, 230, 160, .18) !important; font-weight: bold;
 }
 .a11y-preset-btn:hover { background: rgba(255, 230, 160, .32) !important; color: #ffffff !important; }
+.a11y-preset-btn.active {
+  background: rgba(255, 230, 160, .34) !important; color: #ffffff !important;
+  box-shadow: 0 0 16px rgba(255, 230, 160, .45);
+}
 .a11y-cb-note {
   font-size: calc(11px * var(--fs)); line-height: 1.45; color: rgba(207, 232, 218, .78);
 }

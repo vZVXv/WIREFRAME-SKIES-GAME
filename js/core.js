@@ -41,6 +41,7 @@ const CFG = {
     uiScale: 100,       // %, 80..150 (multiplies responsive viewport scale)
     fontScale: 100,     // %, 100..150 (scales menus, HUD fonts & 3D world labels)
     radarScale: 100,    // %, 80..180 (scales top-left mini-radar size)
+    wheelScale: 100,    // %, 80..160 (scales TAB wingman command wheel size)
     lineScale: 100,     // %, 100..200 (scales 3D wireframe & HUD line thickness)
     highContrast: false,// high-contrast dark backing plates & bright text
     reduceMotion: false,// disables flashes, screen shake, CRT glitches & RGB-shift

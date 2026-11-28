@@ -7,7 +7,7 @@
   const A11Y_KEY  = 'wireframeSkies.a11y.v1';
 
   const DEFAULT_A11Y = {
-    uiScale: 100, fontScale: 100, radarScale: 100, lineScale: 100,
+    uiScale: 100, fontScale: 100, radarScale: 100, wheelScale: 100, lineScale: 100,
     highContrast: false, reduceMotion: false, cbMode: 'none'
   };
 
@@ -143,7 +143,7 @@
     {
       title: '👁 ОБЗОР, КРЫЛО И ИНТЕРФЕЙС',
       items: [
-        ['TAB (зажать)',    'Двойное круговое меню крыла (ИИ слева / Строй справа)'],
+        ['TAB (зажать)',    'Круговое меню крыла (6 приказов + внешний круг формаций)'],
         ['СКМ / T',         'Выбор цели под прицелом / смена цели'],
         ['C',               'Переключение камеры (Погоня / Ближняя / Кабина / Тактика / Кино)'],
         ['Alt / Ё (зажать)','Свободный обзор мышью вокруг самолёта / в кабине'],
@@ -208,6 +208,7 @@
     if (typeof savedA11y.uiScale === 'number' && Number.isFinite(savedA11y.uiScale))     CFG.a11y.uiScale = clamp(Math.round(savedA11y.uiScale), 80, 150);
     if (typeof savedA11y.fontScale === 'number' && Number.isFinite(savedA11y.fontScale)) CFG.a11y.fontScale = clamp(Math.round(savedA11y.fontScale), 100, 150);
     if (typeof savedA11y.radarScale === 'number' && Number.isFinite(savedA11y.radarScale)) CFG.a11y.radarScale = clamp(Math.round(savedA11y.radarScale), 80, 180);
+    if (typeof savedA11y.wheelScale === 'number' && Number.isFinite(savedA11y.wheelScale)) CFG.a11y.wheelScale = clamp(Math.round(savedA11y.wheelScale), 80, 160);
     if (typeof savedA11y.lineScale === 'number' && Number.isFinite(savedA11y.lineScale)) CFG.a11y.lineScale = clamp(Math.round(savedA11y.lineScale), 100, 200);
     if (typeof savedA11y.highContrast === 'boolean') CFG.a11y.highContrast = savedA11y.highContrast;
     if (typeof savedA11y.reduceMotion === 'boolean') CFG.a11y.reduceMotion = savedA11y.reduceMotion;
@@ -445,10 +446,11 @@
         <div class="cfg-panel" data-spanel="a11y">
           <div class="a11y-quick">
             <div class="a11y-quick-txt">
-              <strong>БЫСТРАЯ НАСТРОЙКА ДЛЯ СЛАБОГО ЗРЕНИЯ</strong>
-              <small>Увеличивает интерфейс, шрифты, толщину каркасных линий и включает высокий контраст</small>
+              <strong>БЫСТРЫЕ ПРЕСЕТЫ ЭКРАНА И ЗРЕНИЯ</strong>
+              <small>4K Монитор (110% / 110% · радар 130% · TAB 140%) или Крупный и чёткий с высоким контрастом</small>
             </div>
             <div class="a11y-quick-btns">
+              <button class="hud-btn a11y-preset-4k" id="cfgA11y4k">🖥 4K МОНИТОР</button>
               <button class="hud-btn a11y-preset-btn" id="cfgA11yPreset">👁 КРУПНЫЙ И ЧЁТКИЙ</button>
               <button class="hud-btn cfg-reset-inline" id="cfgA11yReset">↺ СБРОС</button>
             </div>
@@ -481,6 +483,15 @@
               </div>
               <input type="range" class="cfg-range" id="cfgRadarScale" min="80" max="180" step="10" value="100">
               <div class="csr-ticks"><span>80% · МЕЛКИЙ</span><span>100%</span><span>180% · КРУПНЫЙ</span></div>
+            </div>
+
+            <div class="cfg-slider-row">
+              <div class="csr-head">
+                <span>Размер окна команд крыла [TAB]</span>
+                <b class="csr-pill" id="cfgWheelScaleVal">100%</b>
+              </div>
+              <input type="range" class="cfg-range" id="cfgWheelScale" min="80" max="160" step="10" value="100">
+              <div class="csr-ticks"><span>80% · МЕЛКОЕ</span><span>100%</span><span>160% · КРУПНОЕ</span></div>
             </div>
 
             <div class="cfg-slider-row">
@@ -800,6 +811,7 @@
   const uiScaleIn = q('cfgUiScale'), uiScaleVal = q('cfgUiScaleVal');
   const fontScaleIn = q('cfgFontScale'), fontScaleVal = q('cfgFontScaleVal');
   const radarScaleIn = q('cfgRadarScale'), radarScaleVal = q('cfgRadarScaleVal');
+  const wheelScaleIn = q('cfgWheelScale'), wheelScaleVal = q('cfgWheelScaleVal');
   const lineScaleIn = q('cfgLineScale'), lineScaleVal = q('cfgLineScaleVal');
   const hcChk = q('cfgHighContrast'), rmChk = q('cfgReduceMotion');
 
@@ -825,6 +837,12 @@
     CFG.a11y.radarScale = clamp(+radarScaleIn.value, 80, 180);
     radarScaleVal.textContent = `${CFG.a11y.radarScale}%`;
     setRangeFill(radarScaleIn);
+    saveAndApplyA11y();
+  };
+  wheelScaleIn.oninput = () => {
+    CFG.a11y.wheelScale = clamp(+wheelScaleIn.value, 80, 160);
+    wheelScaleVal.textContent = `${CFG.a11y.wheelScale}%`;
+    setRangeFill(wheelScaleIn);
     saveAndApplyA11y();
   };
   lineScaleIn.oninput = () => {
@@ -860,11 +878,27 @@
     };
   }
 
-  q('cfgA11yPreset').onclick = () => {
+  const a11y4kBtn = q('cfgA11y4k');
+  const a11yPresetBtn = q('cfgA11yPreset');
+
+  a11y4kBtn.onclick = () => {
+    if (typeof SFX !== 'undefined') SFX.unlockNode();
+    CFG.a11y.uiScale = 110;
+    CFG.a11y.fontScale = 110;
+    CFG.a11y.radarScale = 130;
+    CFG.a11y.wheelScale = 140;
+    CFG.a11y.lineScale = 100;
+    CFG.a11y.highContrast = false;
+    saveAndApplyA11y();
+    syncAll();
+  };
+
+  a11yPresetBtn.onclick = () => {
     if (typeof SFX !== 'undefined') SFX.unlockNode();
     CFG.a11y.uiScale = 120;
     CFG.a11y.fontScale = 125;
     CFG.a11y.radarScale = 135;
+    CFG.a11y.wheelScale = 130;
     CFG.a11y.lineScale = 140;
     CFG.a11y.highContrast = true;
     saveAndApplyA11y();
@@ -1046,12 +1080,16 @@
       uiScaleIn.value = String(CFG.a11y.uiScale); uiScaleVal.textContent = `${CFG.a11y.uiScale}%`; setRangeFill(uiScaleIn);
       fontScaleIn.value = String(CFG.a11y.fontScale); fontScaleVal.textContent = `${CFG.a11y.fontScale}%`; setRangeFill(fontScaleIn);
       radarScaleIn.value = String(CFG.a11y.radarScale); radarScaleVal.textContent = `${CFG.a11y.radarScale}%`; setRangeFill(radarScaleIn);
+      wheelScaleIn.value = String(CFG.a11y.wheelScale); wheelScaleVal.textContent = `${CFG.a11y.wheelScale}%`; setRangeFill(wheelScaleIn);
       lineScaleIn.value = String(CFG.a11y.lineScale); lineScaleVal.textContent = `${CFG.a11y.lineScale}%`; setRangeFill(lineScaleIn);
       hcChk.checked = !!CFG.a11y.highContrast;
       rmChk.checked = !!CFG.a11y.reduceMotion;
       for (const b of modal.querySelectorAll('#cfgCbSeg .cfg-seg-btn')) {
         b.classList.toggle('active', b.dataset.cb === (CFG.a11y.cbMode || 'none'));
       }
+      const a = CFG.a11y;
+      a11y4kBtn.classList.toggle('active', a.uiScale === 110 && a.fontScale === 110 && a.radarScale === 130 && a.wheelScale === 140 && a.lineScale === 100 && !a.highContrast);
+      a11yPresetBtn.classList.toggle('active', a.uiScale === 120 && a.fontScale === 125 && a.radarScale === 135 && a.wheelScale === 130 && a.lineScale === 140 && !!a.highContrast);
     }
         // Audio
     if (typeof SFX !== 'undefined') {
