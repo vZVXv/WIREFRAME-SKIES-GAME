@@ -464,6 +464,20 @@ const SFX = {
     this.tone('square', 480, 480, 0.06, 0.042);
     this.tone('square', 480, 480, 0.06, 0.042, 0.09);
   },
+  overspeed(stress) {
+    // Authentic cockpit overspeed clacker: crisp rapid metallic ticks + high-pitch alert chirp
+    const s = clamp(stress || 0, 0, 1);
+    const f = 1320 + s * 280;
+    this.tone('square', f, f * 0.92, 0.032, 0.046);
+    this.tone('square', f, f * 0.92, 0.032, 0.046, 0.055);
+    this.tone('square', f, f * 0.92, 0.032, 0.046, 0.110);
+  },
+  airframeStress() {
+    // Metallic airframe shudder & flutter groan under severe overspeed load
+    this.tone('sawtooth', 92, 46, 0.28, 0.095);
+    this.noiseBurst('brown', 'lowpass', 380, 95, 1.1, 0.32, 0.12, 0.01);
+    this.tone('square', 680, 390, 0.11, 0.055, 0.04);
+  },
   spin() {
     this.tone('square', 640, 420, 0.11, 0.065);
   },

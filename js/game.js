@@ -152,6 +152,19 @@ const GAME = {
     const vEq = Math.min(70.0 * effTop, AERO_CRUISE * Math.sqrt(thrustAcc / (rho * cd)));
     return Math.round(this.speedToKmh(vEq, a));
   },
+  getVneSpd(ac, tb) {
+    const a = ac || this.aircraft;
+    const b = tb || this.getTuningBonuses();
+    const effTop = a.topSpd * (b.topSpdMul || 1);
+    const cd = 8.2 / Math.max(0.75, effTop * effTop * 0.92);
+    const rho55 = Math.exp(-550 / 960); // max level-flight speed at 5500 m (just under 6000 m sputter band)
+    const t55 = (15.4 + 16.8) * a.thrust * (b.thrustMul || 1) * (0.38 + 0.62 * rho55);
+    const v55 = AERO_CRUISE * Math.sqrt(t55 / (rho55 * cd));
+    return Math.max(70.0 * effTop * 1.02, v55 * 1.025);
+  },
+  getVneKmh(ac, tb) {
+    return Math.round(this.speedToKmh(this.getVneSpd(ac, tb), ac || this.aircraft));
+  },
   stalling: false, buffet: 0,
   inSpin: false, spinDir: 1, spinEnergy: 0, spinGrace: 0, spinAlarmT: 0,
 
@@ -169,6 +182,7 @@ const GAME = {
   threatCount: 0, warnSoundT: 0, hitMarkT: 0, flashT: 0, shake: 0,
   waterSkim: 0, wasAB: false, wasSupersonic: false, wasAirbrake: false, sonicPulse: 0, chromaPulse: 0, hiSpeedK: 0, speedPhase: 0, cloudPhase: 0, rainPhase: 0, vaporConeK: 0,
   pullUpAlarmT: 0, stallAlarmT: 0, flybyCd: 0,
+  vneKmh: 1974, overspeed: 0, overspeedStress: 0, overspeedAlarmT: 0, overspeedDmgT: 0, overspeedSparkT: 0, overspeedWarned: false,
   gBlackout: 0, gRedout: 0, glocT: 0, gDazeT: 0, glocRed: false, glocHiSpd: false, gHeartT: 0, gStrainT: 0,
   sysDmg: { wing: 0, wingSide: 1, engine: 0, hud: 0 },
   sputterT: 0, engCough: 0, engBackfire: 0, engCoughT: 0, engCoughDur: 0.42, dmgSmokeT: 0, wingSmokeT: 0, hudGlitchT: 0, hudGlitchAmt: 0,
@@ -939,6 +953,7 @@ const GAME = {
     this.waterSkim = 0; this.wasAB = false; this.wasSupersonic = false; this.wasAirbrake = false; this.sonicPulse = 0; this.chromaPulse = 0; this.hiSpeedK = 0; this.speedPhase = 0; this.cloudPhase = 0; this.rainPhase = 0; this.vaporConeK = 0;
     if (typeof HUD !== 'undefined' && HUD.clearChroma) HUD.clearChroma();
     this.pullUpAlarmT = 0; this.stallAlarmT = 0; this.flybyCd = 0;
+    this.vneKmh = this.getVneKmh(); this.overspeed = 0; this.overspeedStress = 0; this.overspeedAlarmT = 0; this.overspeedDmgT = 0; this.overspeedSparkT = 0; this.overspeedWarned = false;
     this.gBlackout = 0; this.gRedout = 0; this.glocT = 0; this.gDazeT = 0; this.glocRed = false; this.glocHiSpd = false; this.gHeartT = 0; this.gStrainT = 0;
     this.sysDmg = { wing: 0, wingSide: 1, engine: 0, hud: 0 };
     this.sputterT = 0; this.engCough = 0; this.engBackfire = 0; this.engCoughT = 0; this.dmgSmokeT = 0; this.wingSmokeT = 0; this.hudGlitchT = 0; this.hudGlitchAmt = 0;
@@ -1831,7 +1846,7 @@ const GAME = {
         GLOW.spawn(_gmP, {
           c: Math.random() < 0.5 ? PAL.flare : PAL.warn,
           s: 1.5 + starve * 1.6, life: 0.32,
-          v: _gmV.copy(p.dir).multiplyScalar(-16).add(_gmT.set(rand(-2.5, 2.5), rand(-2.5, 2.5), rand(-2.5, 2.5)))
+          v: _gmD.copy(p.dir).multiplyScalar(-16).add(_gmT.set(rand(-2.5, 2.5), rand(-2.5, 2.5), rand(-2.5, 2.5)))
         });
       }
     } else {
@@ -1852,24 +1867,76 @@ const GAME = {
     const tAb  = Math.max(0, this.thrActual - 1) / 0.35 * (16.8 * ac.thrust * engMul * (1 - this.engCough * 0.55));
     const thrustAcc = this.altEngineOff ? 0 : (tMil + tAb) * (0.38 + 0.62 * rho);
     const baseCd = 8.2 / Math.max(0.75, effTop * effTop * 0.92);
-    const dragAcc = q * (baseCd + (this.inSpin ? 14.0 : 0) + (this.airbrake ? 19.0 : 0) + wingDmg * 1.4 + 128.0 * aoaRad * aoaRad + 45.0 * betaRad * betaRad);
+    const vneSpd = this.getVneSpd(ac, tb) * (1 - engDmg * 0.06);
+    const absMaxSpd = vneSpd * 1.32;
+    // Smooth overspeed wave drag begins just below Vne: caps level flight safely below Vne while letting steep dives punch +25..33% past maxKmh!
+    const ovEx = Math.max(0, (spd - vneSpd * 0.96) / Math.max(1, vneSpd * 0.22));
+    const spdRatio = spd / AERO_CRUISE;
+    const waveDrag = spdRatio * spdRatio * (0.35 + 0.65 * rho) * baseCd * (ovEx * ovEx * 1.15);
+    const dragAcc = q * (baseCd + (this.inSpin ? 14.0 : 0) + (this.airbrake ? 19.0 : 0) + wingDmg * 1.4 + 128.0 * aoaRad * aoaRad + 45.0 * betaRad * betaRad) + waveDrag;
+    // Realistic free-fall dive momentum along velocity vector when diving nose-down
+    const diveSin = clamp(-_gmV.y, 0, 1);
+    const diveAcc = diveSin * diveSin * AERO_G * 1.15;
 
-    p.vel.x += (p.dir.x * thrustAcc + p.up.x * liftAcc + _gmR.x * sideAcc - _gmV.x * dragAcc) * dt;
-    p.vel.y += (p.dir.y * thrustAcc + p.up.y * liftAcc + _gmR.y * sideAcc - _gmV.y * dragAcc - AERO_G) * dt;
-    p.vel.z += (p.dir.z * thrustAcc + p.up.z * liftAcc + _gmR.z * sideAcc - _gmV.z * dragAcc) * dt;
+    p.vel.x += (p.dir.x * thrustAcc + p.up.x * liftAcc + _gmR.x * sideAcc + _gmV.x * (diveAcc - dragAcc)) * dt;
+    p.vel.y += (p.dir.y * thrustAcc + p.up.y * liftAcc + _gmR.y * sideAcc + _gmV.y * (diveAcc - dragAcc) - AERO_G) * dt;
+    p.vel.z += (p.dir.z * thrustAcc + p.up.z * liftAcc + _gmR.z * sideAcc + _gmV.z * (diveAcc - dragAcc)) * dt;
 
     spd = p.vel.length();
-    const maxSpd = 70.0 * effTop * (1 - engDmg * 0.14);
     if (spd < 8.5) { p.vel.copy(p.dir).multiplyScalar(8.5); spd = 8.5; }
-    else if (spd > maxSpd) { p.vel.multiplyScalar(maxSpd / spd); spd = maxSpd; }
+    else if (spd > absMaxSpd) { p.vel.multiplyScalar(absMaxSpd / spd); spd = absMaxSpd; }
     p.speed = spd;
     p.pos.addScaledVector(p.vel, dt);
 
     this.aoa = aoaRad / DEG; this.beta = betaRad / DEG;
     const altM = Math.max(0, p.pos.y * 10);
     this.kmh = this.speedToKmh(spd, ac);
+    this.vneKmh = Math.round(this.speedToKmh(vneSpd, ac));
     this.mach = this.kmh / this.speedOfSoundKmh(altM);
     this.vsi = p.vel.y * 10;
+
+    // ---- Overspeed (Vne) Airframe Flutter & Structural Stress Physics ----
+    const ovDepth = spd > vneSpd ? clamp((spd - vneSpd) / Math.max(1, vneSpd * 0.14), 0, 1.5) : 0;
+    this.overspeed = autoSafe ? 0 : ovDepth;
+    if (this.overspeed > 0.01) {
+      const rigMul = tb.armorRes || 1; // Reinforced armor slightly resists flutter fatigue
+      this.overspeedStress = Math.min(1, this.overspeedStress + (0.09 + this.overspeed * 0.26) * rigMul * dt);
+      // Flutter sparks peeling off the wings as airframe approaches structural limit
+      if (this.overspeedStress > 0.42) {
+        this.overspeedSparkT -= dt;
+        if (this.overspeedSparkT <= 0) {
+          this.overspeedSparkT = lerp(0.14, 0.045, (this.overspeedStress - 0.42) / 0.58);
+          const sideS = Math.random() < 0.5 ? -1 : 1;
+          const wp = wingLocalXZ(ac, sideS, rand(0.45, 0.95), rand(0.35, 0.85));
+          _gmP.copy(p.pos).addScaledVector(_gmR, wp.x * 2.2).addScaledVector(p.dir, wp.z * 2.2);
+          GLOW.spawn(_gmP, {
+            c: Math.random() < 0.55 ? PAL.warn : PAL.flare,
+            s: 0.75 + this.overspeedStress * 1.15, life: 0.24,
+            v: _gmD.copy(p.dir).multiplyScalar(-16).add(_gmT.set(rand(-3, 3), rand(-2, 2), rand(-3, 3)))
+          });
+        }
+      }
+      if (!this.godMode && this.overspeedStress >= 1) {
+        this.overspeedDmgT -= dt;
+        if (this.overspeedDmgT <= 0) {
+          this.overspeedDmgT = 1.15;
+          this.shake = Math.min(1.5, this.shake + 0.36);
+          SFX.airframeStress();
+          if (!this.overspeedWarned) {
+            this.overspeedWarned = true;
+            this.pushFeed('⚠ ФЛАТТЕР ОТ ПРЕВЫШЕНИЯ СКОРОСТИ — ПОВРЕЖДЕНИЕ ПЛАНЕРА!', 'boss');
+            if (this.sysDmg.wing < 0.35) this.applySystemDamage(16, 'wing');
+          } else if (this.sysDmg.wing < 0.85 && Math.random() < 0.42) {
+            this.applySystemDamage(14, 'wing');
+          }
+          this.damagePlayer(5, 'РАЗРУШЕНИЕ ПЛАНЕРА (ФЛАТТЕР)');
+        }
+      }
+    } else {
+      this.overspeedStress = Math.max(0, this.overspeedStress - dt * (this.airbrake ? 0.42 : 0.24));
+      this.overspeedDmgT = 0;
+      if (this.overspeedStress < 0.2) this.overspeedWarned = false;
+    }
 
     const hiSpdK = clamp((this.kmh - 2000) / 500, 0, 1.5);
     const rawG = clamp(liftAcc / AERO_G, -6.5, 14.5);
@@ -1963,9 +2030,11 @@ const GAME = {
     this.stalling = !this.inSpin && ((spd < stallSpd + 1.2 && Math.abs(this.aoa) > 9) || Math.abs(this.aoa) > critAoA - 1.5);
     const stormTurb = (ATMOS.wx > 0.78 ? (ATMOS.wx - 0.78) * 0.75 : 0) * ATMOS.rainAltFactor(p.pos.y);
     const hiSpdBuffet = hiSpdK * clamp((Math.abs(this.gLoad) - 3.0) / 5.0, 0, 1) * 0.62;
+    const ovBuffet = this.overspeed > 0.01 ? clamp(this.overspeed * 0.42 + this.overspeedStress * 0.36, 0, 0.78) : 0;
     const wantBuffet = Math.max(
       this.inSpin ? 0.62 : this.stalling ? 0.34 : Math.abs(this.gLoad) > 5.2 ? clamp((Math.abs(this.gLoad) - 5.2) * 0.09, 0, 0.32) : 0,
       hiSpdBuffet,
+      ovBuffet,
       stormTurb
     );
     this.buffet = (CFG.a11y && CFG.a11y.reduceMotion) ? 0 : (this.buffet + (wantBuffet - this.buffet) * Math.min(1, dt * 8));
@@ -2484,7 +2553,7 @@ const GAME = {
       BURSTS.spawn(p0.pos, PAL.friend, 5.5, false);
       BURSTS.spawn(p0.pos, PAL.enemy, 3.8, false);
       if (typeof DEBRIS !== 'undefined') DEBRIS.spawn(p0.pos, p0.vel, PAL.friend, { kind: 'air', scale: 1.35, count: 5 });
-      this.sonicPulse = 0; this.chromaPulse = 0; this.hiSpeedK = 0;
+      this.sonicPulse = 0; this.chromaPulse = 0; this.hiSpeedK = 0; this.overspeed = 0; this.overspeedStress = 0; this.overspeedAlarmT = 0; this.overspeedDmgT = 0; this.overspeedWarned = false;
       if (typeof HUD !== 'undefined' && HUD.clearChroma) HUD.clearChroma();
       SFX.silenceLoops();
       SFX.explosion(1.9, TERRAIN.isSea(p0.pos.x, p0.pos.z) && p0.pos.y < 10);
@@ -2817,6 +2886,15 @@ const GAME = {
       if (this.stallAlarmT <= 0) { this.stallAlarmT = 0.44; SFX.stall(); }
     } else {
       this.stallAlarmT = 0;
+    }
+    if (this.overspeed > 0.04 && !this.ordCam.active && this.takeoverT <= 0) {
+      this.overspeedAlarmT -= dt;
+      if (this.overspeedAlarmT <= 0) {
+        this.overspeedAlarmT = lerp(0.56, 0.28, clamp(this.overspeedStress, 0, 1));
+        SFX.overspeed(this.overspeedStress);
+      }
+    } else {
+      this.overspeedAlarmT = 0;
     }
 
     // Doppler flyby whoosh when an enemy jet or wingman screams past close to camera

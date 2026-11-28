@@ -260,7 +260,7 @@ const HUD = {
           <button class="menu-btn" id="mBtnCredits"><span>✦ АВТОРЫ</span><small>О ПРОЕКТЕ</small></button>
         </div>
         <div class="menu-hint menu-ver">
-          ВЕРСИЯ ИГРЫ: <b>${window.GAME_VERSION || 'BETA v3.1.4 · СБОРКА 145'}</b>
+          ВЕРСИЯ ИГРЫ: <b>${window.GAME_VERSION || 'BETA v3.1.6 · СБОРКА 147'}</b>
         </div>
       </div>
       <div class="menu-corner-bar" id="menuCorner">
@@ -787,6 +787,10 @@ const HUD = {
       warnTxt = '⚠ ВЫСОТА >8000 М — ДВИГАТЕЛЬ ОТКЛЮЧЁН! ПОЛЁТ ПО ИНЕРЦИИ';
     } else if (GAME.alive && GAME.stalling && !GAME.ordCam.active) {
       warnTxt = '⚠ СВАЛИВАНИЕ — [SHIFT] ГАЗ / НОС ВНИЗ!';
+    } else if (GAME.alive && GAME.overspeed > 0.02 && !GAME.ordCam.active) {
+      warnTxt = GAME.overspeedStress > 0.70
+        ? `⚠ КРИТ. ФЛАТТЕР ПЛАНЕРА (${GAME.kmh} КМ/Ч) — СБРОСЬ СКОРОСТЬ!`
+        : `⚠ ПРЕВЫШЕНИЕ СКОРОСТИ VNE (${GAME.kmh} КМ/Ч) — [CTRL] ТОРМОЗ!`;
     } else if (GAME.alive && GAME.kmh > 2000 && Math.abs(GAME.gLoad) > 4.6 && (GAME.gBlackout > 0.22 || GAME.gRedout > 0.22) && !GAME.ordCam.active) {
       warnTxt = `⚠ КРИТ. ПЕРЕГРУЗКА ${GAME.gLoad.toFixed(1)}G (>2000 КМ/Ч) — СБРОСЬ ГАЗ!`;
     } else if (GAME.alive && GAME.gBlackout > 0.55 && !GAME.ordCam.active) {
@@ -1388,10 +1392,12 @@ const HUD = {
       ctx.strokeStyle = G;
     }
 
-    /* ---- 3. Left Airspeed Box (КМ/Ч) + Vertical Tape + White Sound Barrier Zone (0.8–1.0M) + Smooth Throttle ---- */
+    /* ---- 3. Left Airspeed Box (КМ/Ч) + Vertical Tape + Sound Barrier (0.8–1.0M) + Red Vne Overspeed Zone + Throttle ---- */
     const sosKmh = GAME.speedOfSoundKmh(altMSL);
     const sbMin = sosKmh * 0.80, sbMax = sosKmh * 1.00;
     const inSoundBarrier = kmhFloat >= sbMin && kmhFloat <= sbMax;
+    const vneKmh = GAME.vneKmh || GAME.getVneKmh();
+    const isOverspeed = GAME.overspeed > 0.01;
     {
       const spdY = cy - boxH * 0.14, tapeX = leftX - 8, tapeH = clamp(boxH * 0.34, 110, 180), pxPerKmh = tapeH / 480;
       const tTop = spdY - tapeH * 0.5, tBot = spdY + tapeH * 0.5;
@@ -1420,17 +1426,36 @@ const HUD = {
         ctx.restore();
       }
 
-      // Speed ticks & labels (ticks inside 0.8..1.0 Mach highlighted in crisp white)
+      // Red Vne overspeed danger zone above maximum structural airspeed
+      const yVne = spdY - (vneKmh - kmhFloat) * pxPerKmh;
+      if (yVne >= tTop) {
+        const yEnd = Math.min(tBot, yVne);
+        if (yEnd > tTop) {
+          ctx.save();
+          ctx.fillStyle = 'rgba(255, 82, 51, 0.22)';
+          ctx.fillRect(tapeX - 10, tTop, 10, yEnd - tTop);
+          ctx.fillStyle = WARN;
+          ctx.fillRect(tapeX - 1.6, tTop, 3.0, yEnd - tTop);
+          if (yVne <= tBot) {
+            ctx.strokeStyle = WARN; ctx.lineWidth = 2.0;
+            ctx.beginPath(); ctx.moveTo(tapeX - 14, yVne); ctx.lineTo(tapeX + 2, yVne); ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
+      // Speed ticks & labels (red above Vne, crisp white inside 0.8..1.0 Mach)
       ctx.font = HUD_FONT_SM; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
       const baseKmh = Math.floor(kmhFloat / 50) * 50;
       for (let v = baseKmh - 300; v <= baseKmh + 300; v += 50) {
         if (v < 0) continue;
         const y = spdY - (v - kmhFloat) * pxPerKmh;
         if (Math.abs(y - spdY) < 13) continue;
-        const inSB = v >= sbMin && v <= sbMax;
-        ctx.strokeStyle = inSB ? '#ffffff' : G;
-        ctx.fillStyle = inSB ? '#ffffff' : G;
-        ctx.lineWidth = inSB ? 1.5 : 1.2;
+        const inVne = v >= vneKmh;
+        const inSB = !inVne && v >= sbMin && v <= sbMax;
+        ctx.strokeStyle = inVne ? WARN : inSB ? '#ffffff' : G;
+        ctx.fillStyle = inVne ? WARN : inSB ? '#ffffff' : G;
+        ctx.lineWidth = (inVne || inSB) ? 1.5 : 1.2;
         const major = v % 100 === 0;
         ctx.beginPath(); ctx.moveTo(tapeX, y); ctx.lineTo(tapeX - (major ? 9 : 5), y); ctx.stroke();
         if (major) ctx.fillText(String(v), tapeX - 12, y);
@@ -1438,7 +1463,8 @@ const HUD = {
       ctx.restore();
 
       const lowSpd = GAME.stalling || GAME.inSpin || kmh < Math.round((GAME.aircraft.stallKmh || 240) * 1.25);
-      const boxCol = lowSpd ? WARN : inSoundBarrier ? '#ffffff' : G;
+      const ovBlink = isOverspeed && (Math.floor(T * 8) % 2 === 0);
+      const boxCol = isOverspeed ? (ovBlink ? WARN : '#ffffff') : lowSpd ? WARN : inSoundBarrier ? '#ffffff' : G;
       const sBoxH = Math.round(9 * fs), sBoxW = Math.round(58 * fs);
       ctx.lineWidth = 1.5 * lwK; ctx.strokeStyle = boxCol;
       ctx.beginPath(); ctx.moveTo(tapeX + 2, spdY); ctx.lineTo(tapeX + 8, spdY - sBoxH); ctx.lineTo(tapeX + sBoxW, spdY - sBoxH); ctx.lineTo(tapeX + sBoxW, spdY + sBoxH); ctx.lineTo(tapeX + 8, spdY + sBoxH); ctx.closePath();
@@ -1448,8 +1474,8 @@ const HUD = {
       ctx.font = HUD_FONT; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(String(kmh), tapeX + sBoxW - 4, spdY + 0.5);
 
       ctx.font = HUD_FONT_SM; ctx.textAlign = 'left';
-      ctx.fillStyle = inSoundBarrier ? '#ffffff' : G_DIM;
-      ctx.fillText('КМ/Ч', tapeX + 8, spdY + sBoxH + Math.round(9 * fs));
+      ctx.fillStyle = isOverspeed ? WARN : inSoundBarrier ? '#ffffff' : G_DIM;
+      ctx.fillText(isOverspeed ? (GAME.overspeedStress > 0.35 ? `VNE ${Math.round(GAME.overspeedStress * 100)}%` : 'VNE!') : 'КМ/Ч', tapeX + 8, spdY + sBoxH + Math.round(9 * fs));
 
       const altOff = !!GAME.altEngineOff;
       const effThr = altOff ? 0 : GAME.thrActual * (GAME.thrEffMul != null ? GAME.thrEffMul : 1);
@@ -2184,6 +2210,9 @@ const HUD = {
         } else if (GAME.tailThreat > 0) {
           ctx.fillStyle = blinkM ? WARN : AMBER;
           ctx.fillText(GAME.corridor.active ? `◈ КОРИДОР ${GAME.corridor.idx}/${GAME.corridor.total} · ${GAME.corridor.life.toFixed(1)}С` : '⚠ ВРАГ НА ХВОСТЕ!', SW * 0.5, SH - 11);
+        } else if (GAME.overspeed > 0.02) {
+          ctx.fillStyle = blinkM ? WARN : '#ffffff';
+          ctx.fillText(`⚠ ПРЕВЫШЕНИЕ VNE ${kmh}`, SW * 0.5, SH - 11);
         } else if (GAME.gunOverheated) {
           ctx.fillStyle = blinkM ? WARN : '#ffffff';
           ctx.fillText(`⚠ ${GAME.aircraft.gun.short}: ПЕРЕГРЕВ ${Math.round(GAME.gunHeat * 100)}%`, SW * 0.5, SH - 11);
