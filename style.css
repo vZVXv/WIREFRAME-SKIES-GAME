@@ -1247,6 +1247,7 @@ body.mode-wallpaper .hud-autopilot { display: block; opacity: 1; visibility: vis
   background: #ffe6a0;
   box-shadow: 0 0 8px rgba(255, 230, 160, .85);
 }
+.h-mod-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .h-tuning-slots {
   display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
   margin: 8px 0 10px;
@@ -1283,7 +1284,7 @@ body.mode-wallpaper .hud-autopilot { display: block; opacity: 1; visibility: vis
 }
 .hangar-spw-btn.equipped-other .ctrl-mode-tag { border-color: #ffe6a0; color: #ffe6a0; }
 @media (max-width: 720px) {
-  .h-tuning-slots { grid-template-columns: 1fr; }
+  .h-tuning-slots, .h-mod-grid { grid-template-columns: 1fr; }
 }
 
 /* ===== Credits / Authors Submenu Modal ===== */

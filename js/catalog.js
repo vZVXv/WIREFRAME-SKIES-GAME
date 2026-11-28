@@ -314,7 +314,16 @@ const _tInv = v => Math.round((1 / v - 1) * 100);
 const _tRed = v => Math.round((1 - 1 / v) * 100);
 const _TS = TUNING_SPECS;
 
-/* ---- 9 Passive Aircraft Tuning Modifications (3 Slots in Hangar, 10 SP each, sequential fog-of-war unlock) ---- */
+/* ---- 3 Dedicated Passive Tuning Slots (1-to-1 with Tech Tree branches: 3 mods per slot!) ---- */
+const TUNING_SLOTS = [
+  { idx: 0, roman: 'I',   cat: 'def', zone: 'ПЛАНЕР',    branch: 'БРОНЯ И ПИЛОТ',      pos: 'ml' },
+  { idx: 1, roman: 'II',  cat: 'eng', zone: 'ДВИГАТЕЛЬ', branch: 'ДВИГАТЕЛЬ И МАНЁВР', pos: 'mr' },
+  { idx: 2, roman: 'III', cat: 'wpn', zone: 'АВИОНИКА',  branch: 'АВИОНИКА И ОРУЖИЕ',  pos: 'bc' }
+];
+const TUNING_SLOT_BY_CAT = {};
+for (const s of TUNING_SLOTS) TUNING_SLOT_BY_CAT[s.cat] = s;
+
+/* ---- 9 Passive Aircraft Tuning Modifications (3 Dedicated Slots in Hangar × 3 Mods each, sequential unlock) ---- */
 const TUNING_MODS = [
   { id: 'armor',        name: 'УСИЛЕННАЯ БРОНЯ',   short: 'БРОНЯ',  tag: `+${_tPct(_TS.armor.hpMul)}% HP`, cat: 'def', icon: 'armor',  cost: 10, req: null,
     desc: `Титановая обшивка планера: увеличивает прочность корпуса (HP) на +${_tPct(_TS.armor.hpMul)}% и снижает риск сбоя узлов.` },
@@ -340,7 +349,7 @@ for (const m of TUNING_MODS) TUNING_BY_ID[m.id] = m;
 
 TECH_TREE.modBranches = [
   {
-    title: 'БРОНЯ И ПИЛОТ',
+    slotIdx: 0, cat: 'def', title: TUNING_SLOTS[0].branch,
     nodes: [
       { id: 'armor',     cost: 10, req: null },
       { id: 'self_seal', cost: 10, req: 'armor' },
@@ -348,7 +357,7 @@ TECH_TREE.modBranches = [
     ]
   },
   {
-    title: 'ДВИГАТЕЛЬ И МАНЁВР',
+    slotIdx: 1, cat: 'eng', title: TUNING_SLOTS[1].branch,
     nodes: [
       { id: 'engine',     cost: 10, req: null },
       { id: 'actuators',  cost: 10, req: 'engine' },
@@ -356,7 +365,7 @@ TECH_TREE.modBranches = [
     ]
   },
   {
-    title: 'АВИОНИКА И ОРУЖИЕ',
+    slotIdx: 2, cat: 'wpn', title: TUNING_SLOTS[2].branch,
     nodes: [
       { id: 'seeker',       cost: 10, req: null },
       { id: 'pylon_reload', cost: 10, req: 'seeker' },

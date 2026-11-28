@@ -466,25 +466,21 @@ Object.assign(HUD, {
     let slotsHtml = '';
 
     if (mode === 'tuning') {
-      const roman = ['I', 'II', 'III'];
-      const tPos = ['ml', 'mr', 'bc'];
-      const defZones = ['ПЛАНЕР', 'ДВИГАТЕЛЬ', 'АВИОНИКА'];
-      const catZones = { def: 'ПЛАНЕР', eng: 'ДВИГАТЕЛЬ', wpn: 'АВИОНИКА' };
       const tArr = tuningArr || [null, null, null];
-      for (let i = 0; i < 3; i++) {
-        const anc = ANCHORS[tPos[i]];
+      for (let i = 0; i < TUNING_SLOTS.length; i++) {
+        const ts = TUNING_SLOTS[i];
+        const anc = ANCHORS[ts.pos];
         const mid = tArr[i];
         const mod = mid ? (TUNING_BY_ID[mid] || null) : null;
         const isAct = i === this.hangarModSlot;
         const leftPct = (anc.ax / W * 100).toFixed(3);
         const topPct  = (anc.ay / H * 100).toFixed(3);
         const sideCls = anc.side === 'left' ? 'side-l' : anc.side === 'right' ? 'side-r' : 'side-b';
-        const zoneLbl = mod ? (catZones[mod.cat] || defZones[i]) : defZones[i];
         slotsHtml += `
           <button class="h-bp-slot is-tuning ${sideCls}${isAct ? ' active' : ''}${!mod ? ' is-empty' : ''}${acUnlocked ? '' : ' preview-lock'}" data-slot="${i}" style="left:${leftPct}%;top:${topPct}%">
             <div class="hbs-top">
-              <span class="hbs-num">[${roman[i]}]</span>
-              <span class="hbs-pos">${zoneLbl}</span>
+              <span class="hbs-num">[${ts.roman}]</span>
+              <span class="hbs-pos">${ts.zone}</span>
               <span class="hbs-trig">${mod ? mod.short : '---'}</span>
             </div>
             <div class="hbs-body">
@@ -929,33 +925,25 @@ Object.assign(HUD, {
     // 3e. Tuning Mode: 3D Internal Subsystem Nodes (Airframe / Engine / Avionics) + Live Leader Lines to 3 Tuning Cells!
     if (isTuningMode) {
       const tArr = h3.tuning || [null, null, null];
-      const tPos = ['ml', 'mr', 'bc'];
-      const defCoords = [
-        [0, 0.14, 0.22],             // Cell I: Airframe / Hull core
-        [0, nY, nZ * 0.86],          // Cell II: Engine / Exhaust / Aft actuators
-        [0, 0.06, 1.15]              // Cell III: Nose Avionics / Radar / Gun
+      const nodeCoords = [
+        [0, 0.14, 0.22],             // Cell I [def]: Airframe / Hull & Pilot
+        [0, nY, nZ * 0.86],          // Cell II [eng]: Engine / Exhaust & Actuators
+        [0, 0.06, 1.15]              // Cell III [wpn]: Nose Avionics / Seeker / Gun
       ];
-      const catCoords = {
-        def: [0, 0.14, 0.24],
-        eng: [0, nY, nZ * 0.86],
-        wpn: [0, 0.06, 1.15]
-      };
       const tOrder = [0, 1, 2].sort((a, b) => {
         const ra = a === actIdx ? 2 : a === hovIdx ? 1 : 0;
         const rb = b === actIdx ? 2 : b === hovIdx ? 1 : 0;
         return ra - rb;
       });
       for (const i of tOrder) {
-        const anc = ANCHORS[tPos[i]];
+        const ts = TUNING_SLOTS[i];
+        const anc = ANCHORS[ts.pos];
         const mid = tArr[i];
         const mod = mid ? (TUNING_BY_ID[mid] || null) : null;
         const isAct = i === actIdx;
         const isHov = i === hovIdx;
         const isHi = isAct || isHov;
-        // Slight lateral offset if two cells share the same category so 3D nodes never overlap
-        const baseC = (mod && catCoords[mod.cat]) ? catCoords[mod.cat] : defCoords[i];
-        const xSpread = mod ? (i === 0 ? -0.18 : i === 1 ? 0.18 : 0) : 0;
-        const nx = baseC[0] + xSpread, ny = baseC[1], nz = baseC[2];
+        const [nx, ny, nz] = nodeCoords[i];
         const pNode = proj(nx, ny, nz);
         h3.slotPts[i] = pNode;
 
@@ -1287,13 +1275,13 @@ Object.assign(HUD, {
       };
     }
 
-    // 5. Passive Tuning: 9 Mods Grid (3 cells live directly on the 3D Hangar Stage in Tuning Mode!)
+    // 5. Passive Tuning: Dedicated 3-card Branch Grid for the selected slot (exact Tech Tree order!)
     if (this.hangar.modGrid) {
-      const roman = ['I', 'II', 'III'];
+      const slotMeta = TUNING_SLOTS[this.hangarModSlot] || TUNING_SLOTS[0];
       if (this.hangar.modTitle) {
         this.hangar.modTitle.textContent = acUnlocked
-          ? `⚙ ПАССИВНЫЙ ТЮНИНГ БОРТА · ЯЧЕЙКА [${roman[this.hangarModSlot]}] ИЗ 3`
-          : `⚙ ПАССИВНЫЙ ТЮНИНГ (ОТКРОЙТЕ САМОЛЁТ ДЛЯ УСТАНОВКИ)`;
+          ? `⚙ ЯЧЕЙКА [${slotMeta.roman}] · ${slotMeta.branch} — ВЫБЕРИ МОДИФИКАЦИЮ`
+          : `⚙ ЯЧЕЙКА [${slotMeta.roman}] · ${slotMeta.branch} (ОТКРОЙТЕ САМОЛЁТ ДЛЯ УСТАНОВКИ)`;
       }
       if (this.hangar.modClear) {
         this.hangar.modClear.style.display = (acUnlocked && !!tArr[this.hangarModSlot]) ? '' : 'none';
@@ -1303,15 +1291,16 @@ Object.assign(HUD, {
       }
 
       const eqMod = tArr[this.hangarModSlot];
-      const rankM = m => PROGRESSION.isModUnlocked(m.id) ? 0 : (PROGRESSION.isModRevealed(m.id) ? 1 : 2);
-      const sortedMods = TUNING_MODS.slice().sort((a, b) => rankM(a) - rankM(b));
+      const branch = TECH_TREE.modBranches[this.hangarModSlot];
+      const slotMods = branch
+        ? branch.nodes.map(n => TUNING_BY_ID[n.id]).filter(Boolean)
+        : TUNING_MODS.filter(m => m.cat === slotMeta.cat);
 
-      this.hangar.modGrid.innerHTML = sortedMods.map(m => {
+      this.hangar.modGrid.innerHTML = slotMods.map(m => {
         const mUnl = PROGRESSION.isModUnlocked(m.id);
         const mRev = PROGRESSION.isModRevealed(m.id);
         const canBuyM = !mUnl && PROGRESSION.canUnlockMod(m.id);
         const inThisSlot = acUnlocked && mUnl && m.id === eqMod;
-        const inOtherSlot = acUnlocked && mUnl && !inThisSlot && tArr.includes(m.id);
 
         if (!mRev) {
           const reqM = m.req ? TUNING_BY_ID[m.req] : null;
@@ -1346,9 +1335,6 @@ Object.assign(HUD, {
         } else if (!acUnlocked) {
           extraCls = ' locked';
           lockHtml = cardLockOverlay('locked', 'ОТКРОЙТЕ САМОЛЁТ');
-        } else if (inOtherSlot) {
-          tagTxt = '✓ УСТАНОВЛЕНО';
-          extraCls = ' equipped-other';
         }
 
         return `
@@ -1720,7 +1706,8 @@ Object.assign(HUD, {
 
         const cls = unl ? 'unlocked' : can ? 'available' : 'locked';
         let foot = '', lockHtml = '';
-        if (unl) foot = '✓ ОТКРЫТО ДЛЯ 3 ЯЧЕЕК В АНГАРЕ';
+        const slotMeta = TUNING_SLOT_BY_CAT[m.cat];
+        if (unl) foot = slotMeta ? `✓ ОТКРЫТО · ЯЧЕЙКА [${slotMeta.roman}] ${slotMeta.zone}` : '✓ ОТКРЫТО ДЛЯ АНГАРА';
         else if (can) {
           foot = `★ ОТКРЫТЬ · ${node.cost} ОЧК.`;
           lockHtml = cardLockOverlay('available', `★ ОТКРЫТЬ · ${node.cost} ОЧК.`);

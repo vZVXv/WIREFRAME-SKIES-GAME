@@ -60,17 +60,19 @@ const GAME = {
   getTuningFor(ac) {
     const a = ac || this.aircraft;
     if (!this.tuning[a.id]) this.tuning[a.id] = [null, null, null];
-    const arr = this.tuning[a.id];
-    const seen = new Set();
+    const raw = this.tuning[a.id];
+    const norm = [null, null, null];
+    // Strictly align each equipped mod into its dedicated branch slot (def->0, eng->1, wpn->2);
+    // seamlessly migrates any legacy save where a mod sat in another slot!
     for (let i = 0; i < 3; i++) {
-      const id = arr[i];
-      if (!id || !TUNING_BY_ID[id] || !PROGRESSION.isModUnlocked(id) || seen.has(id)) {
-        arr[i] = null;
-      } else {
-        seen.add(id);
-      }
+      const id = raw[i];
+      const mod = id ? TUNING_BY_ID[id] : null;
+      if (!mod || !PROGRESSION.isModUnlocked(id)) continue;
+      const slot = TUNING_SLOT_BY_CAT[mod.cat];
+      if (slot && !norm[slot.idx]) norm[slot.idx] = id;
     }
-    return arr;
+    raw[0] = norm[0]; raw[1] = norm[1]; raw[2] = norm[2];
+    return raw;
   },
   get activeTuning() {
     return this.getTuningFor(this.aircraft);
@@ -539,7 +541,13 @@ const GAME = {
         for (const a of AIRCRAFT) {
           const tarr = s.tuning[a.id];
           if (Array.isArray(tarr) && tarr.length === 3) {
-            this.tuning[a.id] = tarr.map(id => (id && TUNING_BY_ID[id]) ? id : null);
+            const aligned = [null, null, null];
+            for (const id of tarr) {
+              const mod = id ? TUNING_BY_ID[id] : null;
+              const slot = mod ? TUNING_SLOT_BY_CAT[mod.cat] : null;
+              if (slot && !aligned[slot.idx]) aligned[slot.idx] = id;
+            }
+            this.tuning[a.id] = aligned;
           }
         }
       }
@@ -562,20 +570,15 @@ const GAME = {
 
   setTuningSlot(slotIdx, modId, acObj) {
     const ac = acObj || this.aircraft;
-    if (slotIdx < 0 || slotIdx > 2) return;
+    const slotMeta = TUNING_SLOTS[slotIdx];
+    if (!slotMeta) return;
     const arr = this.getTuningFor(ac);
     if (!modId) {
       arr[slotIdx] = null;
     } else {
-      if (!TUNING_BY_ID[modId] || !PROGRESSION.isModUnlocked(modId)) return;
-      // Avoid duplicates on the same aircraft: if already in another slot, swap/move it cleanly
-      const dup = arr.indexOf(modId);
-      if (dup === slotIdx) {
-        arr[slotIdx] = null; // clicking already-equipped mod toggles it off
-      } else {
-        if (dup >= 0) arr[dup] = arr[slotIdx];
-        arr[slotIdx] = modId;
-      }
+      const mod = TUNING_BY_ID[modId];
+      if (!mod || mod.cat !== slotMeta.cat || !PROGRESSION.isModUnlocked(modId)) return;
+      arr[slotIdx] = (arr[slotIdx] === modId) ? null : modId; // clicking active mod toggles cell empty
     }
     this.maxHp = Math.round(this.aircraft.hp * this.getTuningBonuses().hpMul);
     if (this.state !== 'play') { this.hp = this.maxHp; this.flareCharges = this.getTuningBonuses().flareMax; this.flareCd = 0; }
