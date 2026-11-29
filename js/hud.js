@@ -739,14 +739,13 @@ const HUD = {
       H.radarWrap.style.display = inCockpit ? 'none' : '';
     }
 
-    // Ordnance Camera / Launch Handover / Free Look / Padlock / Evasion Corridor Top Banner
+    // Ordnance Camera / Launch Handover / Free Look / Padlock Top Banner
     if (H.ordCam) {
       const oc = GAME.ordCam;
       const showTakeover = GAME.alive && GAME.takeoverT > 0 && !oc.active;
       const showFree = GAME.alive && GAME.freeLook && !oc.active && !showTakeover;
       const showPad  = GAME.alive && GAME.padlock && GAME.target && GAME.target.alive && !oc.active && !showTakeover && !showFree;
-      const showCorr = GAME.alive && GAME.corridor && GAME.corridor.active && !oc.active && !showTakeover && !showFree && !showPad;
-      const ordOn = oc.active || showTakeover || showFree || showPad || showCorr;
+      const ordOn = oc.active || showTakeover || showFree || showPad;
       let ordTxt = '';
       if (oc.active) {
         const lbl = oc.type === 'bomb' ? 'КАМЕРА БОМБЫ' : 'КАМЕРА РАКЕТЫ';
@@ -758,9 +757,6 @@ const HUD = {
         ordTxt = `◎ СВОБОДНЫЙ ОБЗОР [${GAME.keyLbl('freeLook')}] · [${GAME.keyLbl('lockAim')}] СЛЕЖЕНИЕ ЗА ЦЕЛЬЮ`;
       } else if (showPad) {
         ordTxt = `◎ СЛЕЖЕНИЕ [${GAME.keyLbl('padlock')}]: ${GAME.target.name} · [${GAME.keyLbl('padlock')}] ОТМЕНА`;
-      } else if (showCorr) {
-        const c = GAME.corridor;
-        ordTxt = `◈ КОРИДОР УХОДА [${c.idx}/${c.total}] · ${c.style} · ${Math.max(0, c.life).toFixed(1)} С`;
       }
       if (D.ordOn !== ordOn) { D.ordOn = ordOn; H.ordCam.classList.toggle('on', ordOn); }
       if (ordOn && D.ordTxt !== ordTxt) { D.ordTxt = ordTxt; H.ordCam.textContent = ordTxt; }
@@ -780,7 +776,9 @@ const HUD = {
 
     const pullUp = GAME.alive && !GAME.ordCam.active && GAME.takeoverT <= 0 && p.agl < 16 && p.vel.y < -3.5;
     let warnTxt = '';
-    if (GAME.alive && GAME.glocT > 0 && !GAME.ordCam.active) {
+    if (GAME.alive && GAME.shark && GAME.shark.active && !GAME.shark.eaten) {
+      warnTxt = '⚠ АКУЛА ПРЯМО ПО КУРСУ!';
+    } else if (GAME.alive && GAME.glocT > 0 && !GAME.ordCam.active) {
       warnTxt = GAME.glocRed
         ? '⚠ КРАСНАЯ ПЕЛЕНА — ПИЛОТ ВЫВЕДЕН ИЗ СТРОЯ!'
         : GAME.glocHiSpd
@@ -2352,12 +2350,15 @@ const HUD = {
         ctx.fillText(`КУРС ${String(hdgInt).padStart(3, '0')}° · ${kmh}`, stX0, 78);
 
         ctx.font = '700 10.5px "Bahnschrift", Consolas, monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        if (GAME.threatCount > 0) {
+        if (GAME.shark && GAME.shark.active && !GAME.shark.eaten) {
+          ctx.fillStyle = blinkM ? WARN : '#ffffff';
+          ctx.fillText('⚠ АКУЛА!', SW * 0.5, SH - 11);
+        } else if (GAME.threatCount > 0) {
           ctx.fillStyle = blinkM ? WARN : '#ffffff';
           ctx.fillText(`⚠ РАКЕТА (${GAME.threatCount}) · [${GAME.keyLbl('flares')}]`, SW * 0.5, SH - 11);
         } else if (GAME.tailThreat > 0) {
           ctx.fillStyle = blinkM ? WARN : AMBER;
-          ctx.fillText(GAME.corridor.active ? `◈ КОРИДОР ${GAME.corridor.idx}/${GAME.corridor.total} · ${GAME.corridor.life.toFixed(1)}С` : '⚠ ВРАГ НА ХВОСТЕ!', SW * 0.5, SH - 11);
+          ctx.fillText('⚠ ВРАГ НА ХВОСТЕ!', SW * 0.5, SH - 11);
         } else if (GAME.overspeed > 0.02) {
           ctx.fillStyle = blinkM ? WARN : '#ffffff';
           ctx.fillText(`⚠ ПРЕВЫШЕНИЕ VNE ${kmh}`, SW * 0.5, SH - 11);
@@ -2561,41 +2562,6 @@ const HUD = {
         ctx.restore();
       });
     }
-    // Procedural Evasion Corridor Next-Gate HUD Waypoint / Off-Screen Guidance Arrow
-    if (GAME.corridor && GAME.corridor.active && isFlightCam) {
-      const cg = GAME.corridor.gates[GAME.corridor.idx];
-      if (cg) {
-        const CYAN = CFG.colors.ally;
-        const gd = cg.pos.distanceTo(p.pos);
-        _hProj.copy(cg.pos).project(camera);
-        const inFront = _hProj.z < 1;
-        const gx = (_hProj.x * 0.5 + 0.5) * W, gy = (-_hProj.y * 0.5 + 0.5) * H;
-        const onScr = inFront && gx > 28 && gx < W - 28 && gy > 28 && gy < H - 28;
-        ctx.save();
-        ctx.strokeStyle = CYAN; ctx.fillStyle = CYAN;        if (onScr) {
-          ctx.lineWidth = 1.8;
-          ctx.beginPath();
-          ctx.moveTo(gx, gy - 11); ctx.lineTo(gx + 11, gy); ctx.lineTo(gx, gy + 11); ctx.lineTo(gx - 11, gy);
-          ctx.closePath(); ctx.stroke();
-          ctx.font = HUD_FONT_SM; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-          ctx.fillText(`◈ ВРАТА ${GAME.corridor.idx + 1}/${GAME.corridor.total} · ${(gd / 100).toFixed(1)} КМ · ${Math.max(0, GAME.corridor.life).toFixed(1)}С`, gx, gy - 14);
-        } else {
-          let dx = _hProj.x, dy = -_hProj.y;
-          if (!inFront) { dx = -dx; dy = -dy; }
-          const ang = Math.atan2(dy, dx);
-          const rx = Math.min(W * 0.41, halfW + 38), ry = Math.min(H * 0.39, halfH + 22);
-          const ax = cx + Math.cos(ang) * rx, ay = cy + Math.sin(ang) * ry;
-          ctx.save();
-          ctx.translate(ax, ay); ctx.rotate(ang + Math.PI * 0.5);
-          ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(7, 7); ctx.lineTo(0, 3); ctx.lineTo(-7, 7); ctx.closePath(); ctx.fill();
-          ctx.restore();
-          ctx.font = HUD_FONT_SM; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.fillText(`ВРАТА ${GAME.corridor.idx + 1}/${GAME.corridor.total}`, ax - Math.cos(ang) * 24, ay - Math.sin(ang) * 24);
-        }
-        ctx.restore();
-      }
-    }
-
     // Off-screen Nose Direction Chevron during Free Look (Alt) or Padlock (V) so pilot never loses orientation!
     if ((GAME.freeLook || GAME.padlock) && isFlightCam) {
       _hProj.copy(p.pos).addScaledVector(p.dir, 220).project(camera);
@@ -2922,33 +2888,6 @@ const HUD = {
         ctx.strokeStyle = GAME.locked ? '#ffffff' : CFG.colors.hud; ctx.lineWidth = 1.4;
         const b = isBoss ? 8.5 : 6.5; ctx.strokeRect(rx - b, ry - b, b * 2, b * 2);
       }
-    }
-
-    // Draw active procedural evasion corridor route on radar
-    if (GAME.corridor && GAME.corridor.active && GAME.corridor.gates.length) {
-      const gates = GAME.corridor.gates;
-      ctx.save();
-      ctx.strokeStyle = CFG.colors.ally;
-      ctx.lineWidth = 1.4;
-      ctx.setLineDash([3, 3]);
-      ctx.beginPath();
-      let started = false;
-      for (let i = GAME.corridor.idx; i < gates.length; i++) {
-        const [gx, gy] = toRadar(gates[i].pos.x, gates[i].pos.z);
-        if (!started) { ctx.moveTo(cx, cy); ctx.lineTo(gx, gy); started = true; }
-        else ctx.lineTo(gx, gy);
-      }
-      ctx.stroke();
-      ctx.setLineDash([]);
-      for (let i = GAME.corridor.idx; i < gates.length; i++) {
-        const [gx, gy, d2] = toRadar(gates[i].pos.x, gates[i].pos.z);
-        if (d2 > range * range * 1.15) continue;
-        const isNext = i === GAME.corridor.idx;
-        ctx.strokeStyle = isNext ? '#ffffff' : CFG.colors.ally;
-        ctx.lineWidth = isNext ? 1.8 : 1.2;
-        ctx.beginPath(); ctx.arc(gx, gy, isNext ? 4.2 : 2.6, 0, TAU); ctx.stroke();
-      }
-      ctx.restore();
     }
 
     // Highlight active tail-hunters with pulsing alert ring on radar

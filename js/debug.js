@@ -56,7 +56,8 @@ Object.assign(HUD, {
           <button class="dbg-act-btn" id="dbgChunks">▦ ЧАНКИ ЛАНДШАФТА: ВЫКЛ</button>
           <button class="dbg-act-btn" id="dbgHeal">❤ ПОЛНЫЙ РЕМОНТ (100%)</button>
           <button class="dbg-act-btn warn" id="dbgDmgSys">🔧 ТЕСТ: ПОВРЕДИТЬ СИСТЕМЫ</button>
-          <button class="dbg-act-btn gold" id="dbgTailTest">🎯 ТЕСТ: ВРАГ НА ХВОСТ + КОРИДОР</button>
+          <button class="dbg-act-btn gold" id="dbgTailTest">🎯 ТЕСТ: ВРАГ НА ХВОСТ</button>
+          <button class="dbg-act-btn warn" id="dbgSharkTest">🦈 ТЕСТ: АТАКА АКУЛЫ</button>
           <button class="dbg-act-btn" id="dbgAllies">✈ ВЫЗВАТЬ СОЮЗНИКОВ</button>
           <button class="dbg-act-btn" id="dbgBoostAlt">⬆ ВЫСОТА +1000 М</button>
           <button class="dbg-act-btn" id="dbgClearSpin">↺ СНЯТЬ ШТОПОР</button>
@@ -111,7 +112,7 @@ Object.assign(HUD, {
     this.dbg = {
       modal, close: q('dbgBtnClose'), toast: q('dbgToast'),
       statEnemies: q('dbgStatEnemies'), statProf: q('dbgStatProf'), statFlags: q('dbgStatFlags'), statWx: q('dbgStatWx'),
-      god: q('dbgGod'), noCd: q('dbgNoCd'), ranges: q('dbgRanges'), chunks: q('dbgChunks'), heal: q('dbgHeal'), dmgSys: q('dbgDmgSys'), tailTest: q('dbgTailTest'), allies: q('dbgAllies'),
+      god: q('dbgGod'), noCd: q('dbgNoCd'), ranges: q('dbgRanges'), chunks: q('dbgChunks'), heal: q('dbgHeal'), dmgSys: q('dbgDmgSys'), tailTest: q('dbgTailTest'), sharkTest: q('dbgSharkTest'), allies: q('dbgAllies'),
       boostAlt: q('dbgBoostAlt'), clearSpin: q('dbgClearSpin'), boomAll: q('dbgBoomAll'), clearAll: q('dbgClearAll'),
       testUnlock: q('dbgTestUnlock'), xp100: q('dbgXp100'), xp500: q('dbgXp500'), lvlUp: q('dbgLvlUp'), sp5: q('dbgSp5'), resetProf: q('dbgResetProf'), exitTemp: q('dbgExitTemp'),
       lightning: q('dbgLightning'), celestial: q('dbgCelestial'), aceChk: q('dbgAceChk'),
@@ -148,13 +149,18 @@ Object.assign(HUD, {
       note('🔧 СИСТЕМЫ ПОВРЕЖДЕНЫ: КРЫЛО · ДВИГАТЕЛЬ · ИЛС');
     };
     this.dbg.tailTest.onclick = () => {
-      if (GAME.state !== 'play') { SFX.warn(); note('⚠ ЗАПУСТИ ПОЛЁТ ЧТОБЫ ПРОТЕСТИРОВАТЬ ХВОСТ И КОРИДОР'); return; }
+      if (GAME.state !== 'play') { SFX.warn(); note('⚠ ЗАПУСТИ ПОЛЁТ ЧТОБЫ ПРОТЕСТИРОВАТЬ ВРАГА НА ХВОСТЕ'); return; }
       if (ENEMIES.debugSpawnTailHunter()) {
         this.syncDebugUI();
-        note('🎯 ВРАГ ПОСАЖЕН НА ХВОСТ + ПОСТРОЕН КОРИДОР УХОДА! ЗАКРОЙ [F4]');
+        note('🎯 ВРАГ ПОСАЖЕН НА ХВОСТ! ЗАКРОЙ [F4]');
       } else {
         SFX.warn(); note('⚠ НЕ УДАЛОСЬ ЗАСПАВНИТЬ ПРЕСЛЕДОВАТЕЛЯ');
       }
+    };
+    this.dbg.sharkTest.onclick = () => {
+      if (GAME.state !== 'play' || !GAME.alive) { SFX.warn(); note('⚠ ЗАПУСТИ ПОЛЁТ ЧТОБЫ ВЫЗВАТЬ АКУЛУ'); return; }
+      this.closeDebug();
+      GAME.triggerSharkAttack(true);
     };
     this.dbg.allies.onclick = () => {
       SFX.radio();
@@ -343,7 +349,7 @@ Object.assign(HUD, {
     if (silent) return;
     if (GAME.state === 'play') {
       GAME.paused = this.debugWasPaused;
-      if (!GAME.alive) this.showModal('БОРТ УНИЧТОЖЕН', true);
+      if (!GAME.alive) this.showModal(GAME.deathTitle || 'БОРТ УНИЧТОЖЕН', true);
       else if (GAME.paused) this.showModal('ПАУЗА', false);
       else GAME.requestLock();
     }
@@ -380,7 +386,7 @@ Object.assign(HUD, {
     if (silent) return;
     if (GAME.state === 'play') {
       GAME.paused = this.debugWasPaused;
-      if (!GAME.alive) this.showModal('БОРТ УНИЧТОЖЕН', true);
+      if (!GAME.alive) this.showModal(GAME.deathTitle || 'БОРТ УНИЧТОЖЕН', true);
       else if (GAME.paused) this.showModal('ПАУЗА', false);
       else GAME.requestLock();
     }

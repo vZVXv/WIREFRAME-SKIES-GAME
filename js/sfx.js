@@ -570,20 +570,26 @@ const SFX = {
     this.tone('sawtooth', 760, 960, 0.09, 0.055);
     this.tone('sawtooth', 960, 760, 0.11, 0.055, 0.10);
   },
-  gatePass(idx, total) {
-    // Crisp ascending tactical chime as aircraft punches through each evasion corridor gate
-    const u = clamp((idx || 0) / Math.max(1, (total || 5) - 1), 0, 1);
-    const f = 540 + u * 480;
-    this.tone('triangle', f, f * 1.18, 0.11, 0.068);
-    this.tone('sine', f * 1.5, f * 1.62, 0.14, 0.048, 0.045);
-    this.noiseBurst('white', 'bandpass', 1800, 900, 1.4, 0.09, 0.036, 0.005);
+  sharkRumble() {
+    // Ominous 2-note deep underwater Jaws-style bass pulse
+    this.tone('sawtooth', 55, 52, 0.28, 0.095);
+    this.tone('sine', 55, 50, 0.30, 0.11);
+    this.tone('sawtooth', 58.5, 55, 0.32, 0.105, 0.36);
+    this.tone('sine', 58.5, 53, 0.34, 0.12, 0.36);
   },
-  corridorClear() {
-    // Triumphant 3-tone break-free confirmation fanfare
-    this.tone('triangle', 660, 880, 0.11, 0.072);
-    this.tone('triangle', 880, 1180, 0.13, 0.072, 0.085);
-    this.tone('sine', 1180, 1560, 0.26, 0.082, 0.175);
-    this.noiseBurst('white', 'bandpass', 2200, 700, 1.0, 0.22, 0.052, 0.01);
+  sharkBreach() {
+    // Massive ocean eruption roar + terrifying low monster surge!
+    this.tone('sawtooth', 110, 42, 0.58, 0.15);
+    this.tone('triangle', 165, 58, 0.48, 0.095, 0.04);
+    this.noiseBurst('brown', 'lowpass', 720, 110, 0.8, 0.85, 0.22, 0.02);
+    this.noiseBurst('white', 'bandpass', 2400, 520, 0.65, 0.92, 0.18, 0.03);
+  },
+  sharkBite() {
+    // Thunderous bone-crunching jaw snap + metallic airframe crumple!
+    this.tone('sawtooth', 180, 32, 0.28, 0.22);
+    this.tone('square', 340, 68, 0.14, 0.14);
+    this.noiseBurst('white', 'bandpass', 2800, 380, 1.1, 0.26, 0.20, 0.003);
+    this.noiseBurst('brown', 'lowpass', 620, 60, 0.9, 0.55, 0.22, 0.006);
   },
   click() {
     this.tone('sine', 640, 860, 0.055, 0.042);

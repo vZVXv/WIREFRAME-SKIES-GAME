@@ -285,7 +285,8 @@ const GAME = {
   cockpitCenterMfd: { valid: false, tl: new V3(), tr: new V3(), bl: new V3(), br: new V3() },
   cockpitRwrMfd:    { valid: false, tl: new V3(), tr: new V3(), bl: new V3(), br: new V3() },
   cockpitMeta:      { rwrStyle: 'square', mfdTheme: 'std', acId: 'mirage' },
-  corridor: { active: false, rolled: false, style: '', gates: [], idx: 0, total: 5, life: 0, clearT: 0, prevPos: new V3(), hasPrev: false },
+  deathTitle: 'БОРТ УНИЧТОЖЕН',
+  shark: { timer: 0, warnStage: 0, active: false, phase: '', t: 0, dur: 0.92, eaten: false, splashedDown: false, isSea: true, jaw: 0.7, scale: 4.6, ringT: 0, pos: new V3(), breachPos: new V3(), dir: new V3(0, 0, -1), up: new V3(0, 1, 0), vel: new V3() },
   beatAcc: 0, beatStep: 0, bossNextKills: 14,
   crashPos: new V3(), feed: [],
 
@@ -1209,7 +1210,8 @@ const GAME = {
     this.freeLook = false; this.freeYaw = 0; this.freePitch = 0; this.freeLastCX = null; this.freeLastCY = null; this.padlock = false;
     this.headX = 0; this.headY = 0; this.headZ = 0; this.recoilZ = 0; this.tailThreat = 0; this.tailHunterName = '';
     this.cockpitRadar.valid = false; this.cockpitRwrMfd.valid = false;
-    this.clearEvasionCorridor();
+    this.deathTitle = 'БОРТ УНИЧТОЖЕН';
+    this.resetSharkAttack();
     this.vortex = [[], []];
     this.feed = [];
     SQUAD.order = 'free'; SQUAD.form = 'finger'; SQUAD.formLocked = true;
@@ -1316,7 +1318,7 @@ const GAME = {
       this.alive = true;
     }
     this.takeoverT = 0; this.takeoverMaxT = 0;
-    this.waterSkim = 0; this.sonicPulse = 0; this.chromaPulse = 0; this.hiSpeedK = 0; if (typeof HUD !== 'undefined' && HUD.clearChroma) HUD.clearChroma(); this.freeLook = false; this.freeYaw = 0; this.freePitch = 0; this.padlock = false; this.gBlackout = 0; this.gRedout = 0; this.glocT = 0; this.gDazeT = 0; this.glocRed = false; this.glocHiSpd = false; this.cockpitRadar.valid = false; this.cockpitRwrMfd.valid = false; this.clearEvasionCorridor(); SFX.silenceLoops();
+    this.waterSkim = 0; this.sonicPulse = 0; this.chromaPulse = 0; this.hiSpeedK = 0; if (typeof HUD !== 'undefined' && HUD.clearChroma) HUD.clearChroma(); this.freeLook = false; this.freeYaw = 0; this.freePitch = 0; this.padlock = false; this.gBlackout = 0; this.gRedout = 0; this.glocT = 0; this.gDazeT = 0; this.glocRed = false; this.glocHiSpd = false; this.cockpitRadar.valid = false; this.cockpitRwrMfd.valid = false; this.resetSharkAttack(); SFX.silenceLoops();
     this.state = 'menu';
     if (typeof SQUAD.resetMenuOrbit === 'function') SQUAD.resetMenuOrbit(p0);
     CAM.beginTransition(1.1, p0.pos);
@@ -1342,7 +1344,7 @@ const GAME = {
     this.resetOrdCam(false);
     this.paused = false;
     this.takeoverT = 0; this.takeoverMaxT = 0;
-    this.waterSkim = 0; this.sonicPulse = 0; this.chromaPulse = 0; this.hiSpeedK = 0; if (typeof HUD !== 'undefined' && HUD.clearChroma) HUD.clearChroma(); this.freeLook = false; this.freeYaw = 0; this.freePitch = 0; this.padlock = false; this.gBlackout = 0; this.gRedout = 0; this.glocT = 0; this.gDazeT = 0; this.glocRed = false; this.glocHiSpd = false; this.cockpitRadar.valid = false; this.cockpitRwrMfd.valid = false; this.clearEvasionCorridor(); SFX.silenceLoops();
+    this.waterSkim = 0; this.sonicPulse = 0; this.chromaPulse = 0; this.hiSpeedK = 0; if (typeof HUD !== 'undefined' && HUD.clearChroma) HUD.clearChroma(); this.freeLook = false; this.freeYaw = 0; this.freePitch = 0; this.padlock = false; this.gBlackout = 0; this.gRedout = 0; this.glocT = 0; this.gDazeT = 0; this.glocRed = false; this.glocHiSpd = false; this.cockpitRadar.valid = false; this.cockpitRwrMfd.valid = false; this.resetSharkAttack(); SFX.silenceLoops();
     this.state = 'wallpaper';
     SQUAD.planes[0].alive = true;
     SQUAD.planes[0].mode = 'rejoin';
@@ -1524,7 +1526,7 @@ const GAME = {
       if (e.code === 'Escape' || this.isActionCode('pause', e.code)) {
         if (this.wheelOpen) { this.closeWheel(false); return; }
         if (this.alive) this.togglePause();
-        else if (HUD.el && HUD.el.modal && !HUD.el.modal.classList.contains('on')) HUD.showModal('БОРТ УНИЧТОЖЕН', true);
+        else if (HUD.el && HUD.el.modal && !HUD.el.modal.classList.contains('on')) HUD.showModal(this.deathTitle || 'БОРТ УНИЧТОЖЕН', true);
         return;
       }
       if (e.code === 'KeyR' && (!this.alive || this.paused)) { this.startPlay(true); return; }
@@ -2840,7 +2842,7 @@ const GAME = {
     }
   },
 
-  damagePlayer(dmg, reason, fatal) {
+  damagePlayer(dmg, reason, fatal, modalTitle) {
     if (!this.alive || this.godMode || (!fatal && this.invuln > 0)) return;
     this.hp = Math.max(0, this.hp - dmg);
     this.flashT = 0.35;
@@ -2863,7 +2865,8 @@ const GAME = {
       if (typeof HUD !== 'undefined' && HUD.clearChroma) HUD.clearChroma();
       SFX.silenceLoops();
       SFX.explosion(1.9, TERRAIN.isSea(p0.pos.x, p0.pos.z) && p0.pos.y < 10);
-      HUD.showModal('БОРТ УНИЧТОЖЕН', true);
+      this.deathTitle = modalTitle || 'БОРТ УНИЧТОЖЕН';
+      HUD.showModal(this.deathTitle, true);
     }
   },
 
@@ -2906,6 +2909,7 @@ const GAME = {
     }
     if (feedDirty) HUD.renderFeed(this.feed);
 
+    if (this.shark && this.shark.active && !this.alive) this.updateSharkAttack(dt);
     if (!this.alive) return;
     this.runT += dt;
 
@@ -3247,7 +3251,7 @@ const GAME = {
     }
     this.tailThreat = tailCnt;
     this.tailHunterName = tailName;
-    this.updateEvasionCorridor(dt);
+    this.updateSharkAttack(dt);
 
     // ---- Damaged System Runtime Effects (Wing Smoke/Sparks, Engine Smoke/Sputter & HUD CRT Glitches) ----
     if (this.sysDmg.wing > 0.05) {
@@ -3391,7 +3395,7 @@ const GAME = {
     this.cockpitCenterMfd.valid = false;
     this.cockpitRwrMfd.valid = false;
     if (this.alive && this.ccip.valid && !this.ordCam.active) this.drawCCIP();
-    if (this.alive && !this.ordCam.active) this.drawEvasionCorridor();
+    if (this.shark && this.shark.active) this.drawSharkAttack();
     if (this.debugRanges && !this.ordCam.active) this.drawDebugEnemyRanges();
     if (this.debugChunks && !this.ordCam.active) this.drawDebugChunks();
 
@@ -3594,7 +3598,6 @@ const GAME = {
     for (let s = 0; s < 2; s++) for (const q of this.vortex[s]) { q.x -= dx; q.z -= dz; }
     for (const b of this.bombs) { b.p.x -= dx; b.p.z -= dz; }
     for (const b of this.bullets) { b.p.x -= dx; b.p.z -= dz; b.prev.x -= dx; b.prev.z -= dz; }
-    if (this.corridor.gates) for (const g of this.corridor.gates) { g.pos.x -= dx; g.pos.z -= dz; }
-    this.corridor.prevPos.x -= dx; this.corridor.prevPos.z -= dz;
+    if (this.shark) { this.shark.pos.x -= dx; this.shark.pos.z -= dz; this.shark.breachPos.x -= dx; this.shark.breachPos.z -= dz; }
   }
 };

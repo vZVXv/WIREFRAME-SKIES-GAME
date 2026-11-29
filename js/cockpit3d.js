@@ -1,298 +1,414 @@
 'use strict';
-/* ===== 3D Cockpit, Evasion Corridor, CCIP Ground Sight, Jet Exhaust & 3D Debug Overlays (extends GAME) ===== */
+/* ===== 3D Cockpit, Giant Wireframe Shark Attack, CCIP Ground Sight, Jet Exhaust & 3D Debug Overlays (extends GAME) ===== */
 Object.assign(GAME, {
-  /* ---- Procedural 3D High-G Evasion Corridor (20% Chance on Tail-Chase -> 100% Guaranteed Shake-off!) ---- */
-  clearEvasionCorridor(keepRolled) {
-    const c = this.corridor;
-    c.active = false;
-    if (!keepRolled) c.rolled = false;
-    c.style = '';
-    c.gates = [];
-    c.idx = 0;
-    c.life = 0;
-    c.clearT = 0;
-    c.hasPrev = false;
+  /* ---- Giant Wireframe Megalodon Shark Attack (Flying below 100 m for 30+ seconds!) ---- */
+  resetSharkAttack() {
+    const s = this.shark;
+    if (!s) return;
+    s.timer = 0;
+    s.warnStage = 0;
+    s.active = false;
+    s.phase = '';
+    s.t = 0;
+    s.eaten = false;
+    s.jaw = 0.7;
+    s.ringT = 0;
+    s.splashedDown = false;
   },
 
-  spawnEvasionCorridor(force) {
-    const c = this.corridor;
-    if (!force && c.active) return;
-    const p = SQUAD.planes[0];
-    if (!this.alive || !p) return;
+  triggerSharkAttack(force) {
+    const s = this.shark;
+    const p0 = SQUAD.planes[0];
+    if (!s || !p0 || !this.alive || s.active) return false;
+    if (!force && (this.takeoverT > 0 || this.ordCam.active)) return false;
 
-    const total = 5;
-    const stepD = 66;
-    const side = Math.random() < 0.5 ? -1 : 1;
-    // Aggressive high-G dogfight escape profiles (tight 45°–62° turns per gate & bold vertical climbs/dives!)
-    const profiles = [
-      { name: 'РЕЗКИЙ ВИРАЖ',       yaw: [0.16, 0.78,  0.94,  0.96,  0.86], pitch: [-0.18,  0.26, -0.24,  0.30, -0.12] },
-      { name: 'НОЖНИЦЫ',            yaw: [0.18, 0.82, -1.08,  1.06, -0.88], pitch: [ 0.14, -0.34,  0.38, -0.32,  0.24] },
-      { name: 'СПИРАЛЬ ВВЕРХ',      yaw: [0.15, 0.76,  0.92,  0.96,  0.90], pitch: [ 0.30,  0.40,  0.34,  0.24, -0.14] },
-      { name: 'ПИКИРОВАНИЕ',        yaw: [0.16, 0.74,  0.92, -0.88, -0.76], pitch: [-0.42, -0.38, -0.12,  0.32,  0.40] },
-      { name: 'ШТОПОРНЫЙ РАЗВОРОТ', yaw: [0.12, 0.70,  0.95,  0.98,  0.84], pitch: [ 0.36,  0.24, -0.36, -0.26,  0.30] }
-    ];
-    // Prefer climbing spiral if already very low, steep dive-break if high
-    let prof;
-    if (p.agl < 46) prof = profiles[Math.random() < 0.60 ? 2 : 1];
-    else if (p.agl > 130 && Math.random() < 0.45) prof = profiles[3];
-    else prof = pick(profiles);
+    const fwdX = p0.dir.x, fwdZ = p0.dir.z;
+    const fl = Math.hypot(fwdX, fwdZ) || 1;
+    const hx = fwdX / fl, hz = fwdZ / fl;
 
-    let hdg = Math.atan2(p.dir.x, p.dir.z);
-    let pitch = clamp(Math.asin(clamp(p.dir.y, -0.55, 0.55)), -0.40, 0.40);
-    const cur = p.pos.clone();
-    const gates = [];
+    const leadDist = clamp(p0.speed * 1.15, 38, 66);
+    const bx = p0.pos.x + hx * leadDist;
+    const bz = p0.pos.z + hz * leadDist;
+    const gh = TERRAIN.height(bx, bz);
+    const isSea = TERRAIN.isSea(bx, bz);
 
-    for (let i = 0; i < total; i++) {
-      hdg += prof.yaw[i] * side;
-      pitch = clamp(pitch * 0.32 + prof.pitch[i], -0.56, 0.56);
-      const cp = Math.cos(pitch), sp = Math.sin(pitch);
-      const dist = i === 0 ? 70 : stepD;
-      const dx = Math.sin(hdg) * cp, dy = sp, dz = Math.cos(hdg) * cp;
-      cur.x += dx * dist;
-      cur.y += dy * dist;
-      cur.z += dz * dist;
+    s.active = true;
+    s.phase = 'breach';
+    s.t = 0;
+    s.dur = 0.92;
+    s.eaten = false;
+    s.splashedDown = false;
+    s.isSea = isSea;
+    s.timer = 0;
+    s.warnStage = 0;
+    s.ringT = 1.65;
+    s.scale = 4.6;
+    s.jaw = 0.55;
+    s.breachPos.set(bx, gh, bz);
+    s.pos.set(bx, gh - 12, bz);
+    s.dir.set(-hx, 0.52, -hz).normalize();
+    s.up.set(0, 1, 0);
+    s.vel.set(-hx * 16, 22, -hz * 16);
 
-      // Guarantee terrain & ceiling clearance for every procedural gate!
-      const gnd = TERRAIN.height(cur.x, cur.z);
-      cur.y = clamp(cur.y, gnd + 24, CEIL - 36);
-
-      gates.push({
-        pos: cur.clone(),
-        dir: new V3(dx, dy, dz).normalize(),
-        right: new V3(1, 0, 0),
-        up: new V3(0, 1, 0),
-        radius: i === 0 ? 27 : 24,
-        passed: false,
-        passT: 0
+    // Dramatic eruption burst from the waves / ground right ahead!
+    const sprayCol = isSea ? PAL.ally : PAL.flare;
+    BURSTS.spawn(s.breachPos, sprayCol, 6.2, true);
+    BURSTS.spawn(_gmP.set(bx, gh + 4.5, bz), PAL.white, 4.4, false);
+    for (let k = 0; k < 14; k++) {
+      const ang = (k / 14) * TAU + rand(-0.2, 0.2);
+      const spd = rand(10, 26);
+      GLOW.spawn(_gmP.set(bx + Math.cos(ang) * rand(2, 9), gh + rand(0.5, 4), bz + Math.sin(ang) * rand(2, 9)), {
+        c: k % 3 === 0 ? PAL.white : sprayCol,
+        s: rand(1.6, 3.2),
+        life: rand(0.45, 0.95),
+        v: _gmV.set(Math.cos(ang) * spd, rand(12, 28), Math.sin(ang) * spd)
       });
     }
-
-    // Orient each gate cleanly along the 3D spline tangent from prev -> next
-    for (let i = 0; i < total; i++) {
-      const g = gates[i];
-      if (i === 0) _gmD.subVectors(gates[1].pos, p.pos);
-      else if (i === total - 1) _gmD.subVectors(g.pos, gates[i - 1].pos);
-      else _gmD.subVectors(gates[i + 1].pos, gates[i - 1].pos);
-      if (_gmD.lengthSq() > 1e-4) g.dir.copy(_gmD).normalize();
-      g.right.crossVectors(g.dir, UP);
-      if (g.right.lengthSq() < 1e-4) g.right.set(1, 0, 0); else g.right.normalize();
-      g.up.crossVectors(g.right, g.dir).normalize();
-    }
-
-    c.active = true;
-    c.rolled = true;
-    c.style = prof.name;
-    c.gates = gates;
-    c.idx = 0;
-    c.total = total;
-    c.life = 10.0;
-    c.clearT = 0;
-    c.prevPos.copy(p.pos);
-    c.hasPrev = true;
-    this.flashWeapHint(`◈ КОРИДОР УХОДА (${prof.name}): 5 ВРАТ ЗА 10С — 100% СБРОС ХВОСТА`, false);
+    this.shake = Math.min(1.6, this.shake + 0.55);
+    SFX.sharkBreach();
+    this.flashWeapHint('⚠ АКУЛА ПРЯМО ПО КУРСУ!', true);
+    this.pushFeed('🦈 ГИГАНТСКАЯ АКУЛА ВЫПРЫГНУЛА ИЗ ГЛУБИНЫ!', 'boss');
+    return true;
   },
 
-  completeEvasionCorridor() {
+  updateSharkAttack(dt) {
+    const s = this.shark;
     const p0 = SQUAD.planes[0];
-    let shaken = 0;
-    for (const e of ENEMIES.list) {
-      if (!e.alive || !e.plane) continue;
-      const chasing = e.tailGunT > 0 || (e.ty.rival && e.target === p0 && e.pos.distanceTo(p0.pos) < 260);
-      if (!chasing) continue;
-      e.tailGunT = 0;
-      e.tailLostT = 0;
-      e.ready = 0;
-      e.tailGunCd = rand(20, 28);
-      e.extendT = rand(4.8, 6.8);
-      e.plane.accel = 9;
-      e.plane.speed = Math.max(18, e.plane.speed * 0.76);
-      tryManeuver(e.plane, ['breakTurn', 'splitS', 'immelmann', 'barrel']);
-      shaken++;
-    }
-    // Also break lock on any enemy missiles currently homing on us!
-    for (const m of MISSILES.pool) {
-      if (m.on && m.enemy && m.target === p0) { m.lock = 0; m.hit = false; }
-    }
+    if (!s || !p0) return;
 
-    this.tailThreat = 0;
-    this.tailHunterName = '';
-    this.corridor.clearT = 1.1;
-    this.corridor.rolled = false;
-    this.score += 150;
-    if (this.score > this.hiScore) {
-      this.hiScore = this.score;
-      if (!PROGRESSION.tempMode) try { localStorage.setItem(HI_KEY, String(this.hiScore)); } catch (err) {}
-    }
-    this.grantXP(25);
-    SFX.corridorClear();
-    this.flashWeapHint('✓ КОРИДОР ПРОЙДЕН — ХВОСТ СБРОШЕН НА 100% (+150 · +25 XP)', false);
-    this.pushFeed(`✓ КОРИДОР УХОДА ПРОЙДЕН — ПРОТИВНИК СБРОШЕН (${Math.max(1, shaken)}) · +25 XP`, 'ally');
-  },
+    if (s.ringT > 0) s.ringT = Math.max(0, s.ringT - dt);
 
-  updateEvasionCorridor(dt) {
-    const c = this.corridor;
-    const p0 = SQUAD.planes[0];
-
-    // Fade out recently cleared gates nicely
-    if (c.clearT > 0) {
-      c.clearT = Math.max(0, c.clearT - dt);
-      for (const g of c.gates) if (g.passT > 0) g.passT = Math.max(0, g.passT - dt);
-      if (c.clearT <= 0 && !c.active) c.gates = [];
-    }
-
-    // Reset per-episode 20% roll once tail is clear!
-    if (this.tailThreat <= 0) {
-      if (c.active) this.clearEvasionCorridor(false);
-      else c.rolled = false;
-      return;
-    }
-
-    // Roll ONCE per tail-chase episode: 20% chance to generate an evasion corridor, 80% handle it yourself!
-    if (!c.rolled && !c.active && this.takeoverT <= 0) {
-      c.rolled = true;
-      if (Math.random() < 0.20) {
-        this.spawnEvasionCorridor(true);
-      } else {
-        this.flashWeapHint('⚠ НА ХВОСТЕ: КОРИДОРА НЕТ — СРЫВАЙ МАНЁВРОМ!', true);
+    if (!s.active) {
+      if (!this.alive || this.paused || this.takeoverT > 0 || this.ordCam.active) {
+        s.timer = Math.max(0, s.timer - dt * 2.0);
+        if (s.timer < 22) s.warnStage = 0;
+        return;
       }
-    }
-
-    if (!c.active) return;
-
-    for (const g of c.gates) {
-      if (g.passT > 0) g.passT = Math.max(0, g.passT - dt);
-    }
-
-    c.life -= dt;
-    const curG = c.gates[c.idx];
-    if (!curG) { this.clearEvasionCorridor(); return; }
-
-    // Fast-speed safe gate crossing check (distance OR segment closest point to gate center)
-    const dCur = p0.pos.distanceTo(curG.pos);
-    let passed = dCur <= curG.radius * 1.12;
-    if (!passed && c.hasPrev) {
-      const segD2 = this.segDistSq(c.prevPos, p0.pos, curG.pos);
-      if (segD2 <= (curG.radius * 1.08) * (curG.radius * 1.08)) passed = true;
-    }
-    c.prevPos.copy(p0.pos);
-    c.hasPrev = true;
-
-    if (passed) {
-      curG.passed = true;
-      curG.passT = 0.78;
-      // Burst glowing particles around the passed gate rim!
-      for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * TAU;
-        _gmP.copy(curG.pos)
-          .addScaledVector(curG.right, Math.cos(a) * curG.radius)
-          .addScaledVector(curG.up, Math.sin(a) * curG.radius);
-        GLOW.spawn(_gmP, { c: PAL.white, s: 2.6, life: 0.35 });
-      }
-      c.idx++;
-      if (c.idx >= c.total) {
-        c.active = false;
-        this.completeEvasionCorridor();
+      // Height below 100 m on HUD (p.agl * 10 < 100 => p.agl < 10.0)
+      if (p0.agl < 10.0) {
+        s.timer += dt;
+        // Subtle ominous Jaws-like deep pulse at 24s and 27.5s before the ambush!
+        if (s.timer >= 24.0 && s.warnStage < 1) {
+          s.warnStage = 1;
+          SFX.sharkRumble();
+          this.flashWeapHint('◌ СНИЗУ ЧТО-ТО ПРИБЛИЖАЕТСЯ...', true);
+        } else if (s.timer >= 27.5 && s.warnStage < 2) {
+          s.warnStage = 2;
+          SFX.sharkRumble();
+        }
+        if (s.timer >= 30.0) {
+          this.triggerSharkAttack(false);
+        }
       } else {
-        SFX.gatePass(c.idx - 1, c.total);
+        s.timer = Math.max(0, s.timer - dt * 2.5);
+        if (s.timer < 22) s.warnStage = 0;
       }
       return;
     }
 
-    // Strict 10-second expiration (or far off-course): remove corridor completely so it never hangs in the air!
-    if (c.life <= 0 || dCur > 420) {
-      const timedOut = c.life <= 0;
-      this.clearEvasionCorridor(true);
-      this.flashWeapHint(timedOut ? '⚠ КОРИДОР ИСЧЕЗ (10С) — СПРАВЛЯЙСЯ МАНЁВРОМ!' : '⚠ КОРИДОР УХОДА УПУЩЕН — СПРАВЛЯЙСЯ МАНЁВРОМ!', true);
+    s.t += dt;
+
+    if (s.phase === 'breach') {
+      const u = clamp(s.t / s.dur, 0, 1);
+      // Dynamic intercept right in front of the player's nose so the open toothy maw fills the screen!
+      const fwdX = p0.dir.x, fwdZ = p0.dir.z;
+      const fl = Math.hypot(fwdX, fwdZ) || 1;
+      const hx = fwdX / fl, hz = fwdZ / fl;
+      const ease = 1 - Math.pow(1 - u, 1.55);
+      const ahead = lerp(46.0, 2.2, ease);
+      const liftY = lerp(-15.5, 0.2, Math.sin(clamp(u * 1.18, 0, 1) * Math.PI * 0.5));
+
+      s.pos.set(
+        p0.pos.x + p0.dir.x * ahead,
+        p0.pos.y + p0.dir.y * ahead + liftY,
+        p0.pos.z + p0.dir.z * ahead
+      );
+      // Orient shark mouth directly toward the player's nose with dramatic upward breach pitch
+      _gmD.subVectors(p0.pos, s.pos);
+      if (_gmD.lengthSq() > 0.01) s.dir.copy(_gmD).normalize();
+      else s.dir.set(-hx, 0.1, -hz).normalize();
+      s.up.copy(UP).addScaledVector(s.dir, -s.dir.y);
+      if (s.up.lengthSq() < 0.01) s.up.set(0, 1, 0); else s.up.normalize();
+
+      // Jaws open terrifyingly wide on approach, then SNAP SHUT right at impact!
+      if (u < 0.84) {
+        s.jaw = lerp(0.55, 1.0, smoothstep(0.0, 0.72, u));
+      } else {
+        s.jaw = lerp(1.0, 0.04, clamp((u - 0.84) / 0.16, 0, 1));
+      }
+
+      // Spray mist trailing off the breaching shark
+      if (Math.random() < 0.65) {
+        const spCol = s.isSea ? PAL.ally : PAL.flare;
+        GLOW.spawn(_gmP.copy(s.pos).add(_gmT.set(rand(-5, 5), rand(-4, 3), rand(-5, 5))), {
+          c: Math.random() < 0.45 ? PAL.white : spCol,
+          s: rand(1.1, 2.2),
+          life: rand(0.25, 0.55),
+          v: _gmV.set(rand(-6, 6), rand(2, 10), rand(-6, 6))
+        });
+      }
+
+      if (s.t >= s.dur && !s.eaten) {
+        s.eaten = true;
+        s.jaw = 0.02;
+        s.phase = 'fall';
+        // Launch shark onward along a parabolic splashdown arc past the wreck
+        s.vel.copy(s.dir).multiplyScalar(22).add(_gmT.set(0, 9.5, 0));
+        SFX.sharkBite();
+        this.flashT = 0.55;
+        this.shake = 1.8;
+        BURSTS.spawn(p0.pos, PAL.warn, 5.2, false);
+        BURSTS.spawn(p0.pos, PAL.white, 3.6, false);
+        if (this.godMode) {
+          this.flashWeapHint('🦈 АКУЛА ПОДАВИЛАСЬ БЕССМЕРТНЫМ БОРТОМ!', false);
+          this.pushFeed('🦈 АКУЛА УДАРИЛАСЬ О БЕССМЕРТНУЮ БРОНЮ И УПЛЫЛА!', 'ally');
+        } else {
+          this.damagePlayer(9999, 'СЪЕДЕН ГИГАНТСКОЙ АКУЛОЙ', true, 'СЪЕДЕН АКУЛОЙ!');
+        }
+      }
+    } else if (s.phase === 'fall') {
+      s.vel.y -= 28 * dt;
+      s.pos.addScaledVector(s.vel, dt);
+      if (s.vel.lengthSq() > 1) {
+        _gmD.copy(s.vel).normalize();
+        s.dir.lerp(_gmD, Math.min(1, dt * 6)).normalize();
+      }
+      s.up.copy(UP).addScaledVector(s.dir, -s.dir.y);
+      if (s.up.lengthSq() < 0.01) s.up.set(0, 1, 0); else s.up.normalize();
+
+      const gh = TERRAIN.height(s.pos.x, s.pos.z);
+      if (!s.splashedDown && s.pos.y <= gh + 1.5) {
+        s.splashedDown = true;
+        s.breachPos.set(s.pos.x, gh, s.pos.z);
+        s.ringT = 1.4;
+        BURSTS.spawn(s.breachPos, TERRAIN.isSea(s.pos.x, s.pos.z) ? PAL.ally : PAL.flare, 6.0, true);
+        SFX.explosion(1.3, TERRAIN.isSea(s.pos.x, s.pos.z));
+      }
+      if (s.t >= s.dur + 1.7 || s.pos.y < gh - 22) {
+        s.active = false;
+        s.phase = '';
+      }
     }
   },
 
-  drawEvasionCorridor() {
-    const c = this.corridor;
-    if (!c.gates || !c.gates.length) return;
-    const segs = 8;
-    const pulse = 0.82 + Math.sin(T * 10) * 0.18;
-    const cCyan = PAL.ally;
-    const cAct  = _atVapor.copy(PAL.ally).lerp(PAL.white, 0.52);
+  drawSharkAttack() {
+    const s = this.shark;
+    if (!s || !s.active) return;
 
-    // Helper: compute octagon vertex k on gate g at radius scale s
-    const vtx = (g, k, s, out) => {
-      const a = (k / segs) * TAU + Math.PI / segs;
-      const ca = Math.cos(a) * g.radius * s, sa = Math.sin(a) * g.radius * s;
+    // 1. Expanding concentric water/ground breach splash rings
+    if (s.ringT > 0) {
+      const uR = 1 - clamp(s.ringT / 1.65, 0, 1);
+      const rCol = s.isSea ? PAL.ally : PAL.flare;
+      for (let k = 0; k < 3; k++) {
+        const uk = clamp(uR * 1.15 - k * 0.16, 0, 1);
+        if (uk <= 0 || uk >= 1) continue;
+        const rad = 5 + uk * (34 + k * 10);
+        const al = (1 - uk) * (k === 0 ? 0.92 : 0.62);
+        LINES.circle(_gmP.set(s.breachPos.x, s.breachPos.y + 0.6, s.breachPos.z), rad, k === 0 ? PAL.white : rCol, al, true, 1.9 - k * 0.35, 24);
+      }
+    }
+
+    // Build orthonormal shark basis (Right, Up, Forward=+Z toward snout)
+    const F = s.dir;
+    const R = _gmR.crossVectors(F, s.up);
+    if (R.lengthSq() < 1e-4) R.set(1, 0, 0); else R.normalize();
+    const U = _gmUp.crossVectors(R, F).normalize();
+    const sc = s.scale || 4.6;
+    const ox = s.pos.x, oy = s.pos.y, oz = s.pos.z;
+
+    // Sinusoidal tail-thrash lateral wag (stronger toward the tail)
+    const wagAt = z => {
+      if (z >= 1.2) return 0;
+      const t = (1.2 - z) / 6.4;
+      return Math.sin(T * 19 - z * 0.9) * t * t * 1.15;
+    };
+    const toW = (lx, ly, lz, out) => {
+      const wx = (lx + wagAt(lz)) * sc, wy = ly * sc, wz = lz * sc;
       return out.set(
-        g.pos.x + g.right.x * ca + g.up.x * sa,
-        g.pos.y + g.right.y * ca + g.up.y * sa,
-        g.pos.z + g.right.z * ca + g.up.z * sa
+        ox + R.x * wx + U.x * wy + F.x * wz,
+        oy + R.y * wx + U.y * wy + F.y * wz,
+        oz + R.z * wx + U.z * wy + F.z * wz
       );
     };
+    const seg = (x0, y0, z0, x1, y1, z1, col, a, w) => {
+      toW(x0, y0, z0, _gmP);
+      toW(x1, y1, z1, _gmT);
+      LINES.add(_gmP.x, _gmP.y, _gmP.z, _gmT.x, _gmT.y, _gmT.z, col, a, a, w);
+    };
 
-    for (let i = 0; i < c.gates.length; i++) {
-      const g = c.gates[i];
-      if (g.passed) {
-        if (g.passT <= 0) continue;
-        // Expanding white-green confirmation flash ring after flying through!
-        const u = 1 - g.passT / 0.78;
-        const sc = 1 + u * 0.52;
-        const al = (1 - u) * 0.92;
-        vtx(g, segs - 1, sc, _gmP);
-        for (let k = 0; k < segs; k++) {
-          vtx(g, k, sc, _gmT);
-          LINES.add(_gmP.x, _gmP.y, _gmP.z, _gmT.x, _gmT.y, _gmT.z, PAL.white, al, al, 2.4 * (1 - u * 0.5));
-          _gmP.copy(_gmT);
-        }
-        continue;
+    const cBody   = _atCol.copy(PAL.enemy).lerp(PAL.white, 0.24);
+    const cFin    = PAL.enemy;
+    const cThroat = PAL.warn;
+    const cTooth  = PAL.white;
+
+    // 2. Muscular Torpedo Body — 6 anatomical cross-section rings from gill bulge to tail fork
+    const stations = [
+      [ 1.65, 1.24,  0.96, -0.78], // head/jaw base
+      [ 0.65, 1.38,  1.16, -0.92], // widest gill/shoulder section
+      [-0.65, 1.18,  1.02, -0.78], // mid-torso
+      [-2.05, 0.78,  0.66, -0.52], // rear torso
+      [-3.35, 0.40,  0.34, -0.28], // narrow tail peduncle
+      [-4.25, 0.16,  0.18, -0.16]  // caudal fin root
+    ];
+    const ringN = 10;
+    const ringPts = stations.map(([z, rx, yt, yb]) => {
+      const pts = [];
+      for (let i = 0; i < ringN; i++) {
+        const a = (i / ringN) * TAU;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        pts.push([ca * rx, sa >= 0 ? sa * yt : sa * (-yb), z]);
       }
+      return pts;
+    });
 
-      if (!c.active) continue;
-      const isNext = (i === c.idx);
-      const stepFromNext = i - c.idx;
-      const col = isNext ? cAct : cCyan;
-      const al = isNext ? 0.96 * pulse : clamp(0.70 - stepFromNext * 0.12, 0.24, 0.70);
-      const lw = isNext ? 2.6 : 1.55;
-
-      // 1. Main octagonal gate ring
-      vtx(g, segs - 1, 1.0, _gmP);
-      for (let k = 0; k < segs; k++) {
-        vtx(g, k, 1.0, _gmT);
-        LINES.add(_gmP.x, _gmP.y, _gmP.z, _gmT.x, _gmT.y, _gmT.z, col, al, al, lw);
-        _gmP.copy(_gmT);
+    for (let si = 0; si < ringPts.length; si++) {
+      const pts = ringPts[si];
+      const al = si === 0 ? 0.92 : 0.72;
+      for (let i = 0; i < ringN; i++) {
+        const a = pts[i], b = pts[(i + 1) % ringN];
+        seg(a[0], a[1], a[2], b[0], b[1], b[2], cBody, al, si === 0 ? 2.0 : 1.35);
       }
-
-      // 2. Active next gate: inner pulsing ring + 4 inward guiding chevrons!
-      if (isNext) {
-        const innerS = 0.78 + Math.sin(T * 12) * 0.05;
-        vtx(g, segs - 1, innerS, _gmP);
-        for (let k = 0; k < segs; k++) {
-          vtx(g, k, innerS, _gmT);
-          LINES.add(_gmP.x, _gmP.y, _gmP.z, _gmT.x, _gmT.y, _gmT.z, PAL.flare, 0.78 * pulse, 0.78 * pulse, 1.45);
-          _gmP.copy(_gmT);
-        }
-        for (let k = 0; k < 4; k++) {
-          const a = k * Math.PI * 0.5;
-          const ca = Math.cos(a), sa = Math.sin(a);
-          const rx = g.right.x * ca + g.up.x * sa;
-          const ry = g.right.y * ca + g.up.y * sa;
-          const rz = g.right.z * ca + g.up.z * sa;
-          const r0 = g.radius * 1.18, r1 = g.radius * 0.66;
-          LINES.add(
-            g.pos.x + rx * r0, g.pos.y + ry * r0, g.pos.z + rz * r0,
-            g.pos.x + rx * r1, g.pos.y + ry * r1, g.pos.z + rz * r1,
-            PAL.white, 0.88 * pulse, 0.35, 1.7
-          );
-        }
-      }
-
-      // 3. Four longitudinal 3D corridor tunnel rails connecting this gate to the next gate!
-      if (i + 1 < c.gates.length && !c.gates[i + 1].passed) {
-        const gn = c.gates[i + 1];
-        const railA0 = isNext ? 0.52 : 0.30;
-        const railA1 = isNext ? 0.28 : 0.16;
-        for (let k = 0; k < segs; k += 2) {
-          vtx(g, k, 1.0, _gmP);
-          vtx(gn, k, 1.0, _gmT);
-          LINES.add(_gmP.x, _gmP.y, _gmP.z, _gmT.x, _gmT.y, _gmT.z, cCyan, railA0, railA1, isNext ? 1.35 : 0.95);
+      if (si + 1 < ringPts.length) {
+        const nxt = ringPts[si + 1];
+        for (let i = 0; i < ringN; i++) {
+          const a = pts[i], b = nxt[i];
+          seg(a[0], a[1], a[2], b[0], b[1], b[2], cBody, 0.78, i === 0 || i === 5 ? 1.8 : 1.35);
         }
       }
     }
+
+    // 3. Glowing Red Inner Throat / Gullet Rings (staring straight down its maw!)
+    for (let k = 0; k < 3; k++) {
+      const tz = 1.45 - k * 0.58;
+      const tr = 0.88 - k * 0.22;
+      for (let i = 0; i < 8; i++) {
+        const a0 = (i / 8) * TAU, a1 = ((i + 1) / 8) * TAU;
+        seg(Math.cos(a0) * tr, Math.sin(a0) * tr * 0.78, tz, Math.cos(a1) * tr, Math.sin(a1) * tr * 0.78, tz, cThroat, 0.92 - k * 0.16, 2.0 - k * 0.3);
+      }
+    }
+
+    // 4. Articulated UPPER JAW (overhanging pointed snout + arch + 12 razor-sharp white fangs!)
+    const jOpen = clamp(s.jaw, 0.02, 1.0);
+    const upAng = jOpen * 0.36;
+    const cu = Math.cos(upAng), su = Math.sin(upAng);
+    const uPivotY = 0.28, uPivotZ = 1.65;
+    const rotU = (x, y, z) => {
+      const dy = y - uPivotY, dz = z - uPivotZ;
+      return [x, uPivotY + dy * cu + dz * su, uPivotZ - dy * su + dz * cu];
+    };
+    const segU = (p0, p1, col, a, w) => seg(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], col, a, w);
+
+    const snoutTip  = rotU(0, 0.42, 4.35);
+    const browL     = rotU(-0.98, 0.82, 2.65);
+    const browR     = rotU( 0.98, 0.82, 2.65);
+    const crownMid  = rotU(0, 0.98, 2.85);
+    const crownBase = [0, 0.96, 1.65];
+
+    segU(crownBase, crownMid, cBody, 0.92, 2.1);
+    segU(crownMid, snoutTip, cBody, 0.96, 2.3);
+    segU([-1.24, 0.0, 1.65], browL, cBody, 0.86, 1.8);
+    segU([ 1.24, 0.0, 1.65], browR, cBody, 0.86, 1.8);
+    segU(browL, crownMid, cBody, 0.82, 1.6);
+    segU(browR, crownMid, cBody, 0.82, 1.6);
+    segU(browL, snoutTip, cBody, 0.92, 2.0);
+    segU(browR, snoutTip, cBody, 0.92, 2.0);
+
+    const teethN = 12;
+    const uGum = [];
+    for (let i = 0; i <= teethN; i++) {
+      const t = (i / teethN) * 2 - 1;
+      const gx = t * 1.16;
+      const gz = 1.72 + (1 - t * t) * 2.12;
+      const gy = 0.08 + (1 - t * t) * 0.16;
+      uGum.push(rotU(gx, gy, gz));
+    }
+    for (let i = 0; i < teethN; i++) {
+      segU(uGum[i], uGum[i + 1], cThroat, 0.92, 2.1);
+      if (i % 3 === 0) segU(uGum[i], i < teethN / 2 ? browL : browR, cBody, 0.56, 1.2);
+      const t0 = ((i + 0.12) / teethN) * 2 - 1;
+      const t1 = ((i + 0.88) / teethN) * 2 - 1;
+      const tm = ((i + 0.50) / teethN) * 2 - 1;
+      const toothLen = 0.44 + (1 - tm * tm) * 0.34;
+      const b0 = rotU(t0 * 1.14, 0.08 + (1 - t0 * t0) * 0.16, 1.74 + (1 - t0 * t0) * 2.08);
+      const b1 = rotU(t1 * 1.14, 0.08 + (1 - t1 * t1) * 0.16, 1.74 + (1 - t1 * t1) * 2.08);
+      const tip = rotU(tm * 1.06, 0.08 + (1 - tm * tm) * 0.16 - toothLen, 1.70 + (1 - tm * tm) * 2.02);
+      segU(b0, tip, cTooth, 0.98, 2.1);
+      segU(b1, tip, cTooth, 0.98, 2.1);
+    }
+
+    // Menacing Glowing Red Predator Eyes on upper jaw flanks!
+    for (const sx of [-1, 1]) {
+      const eye = rotU(sx * 0.94, 0.54, 2.72);
+      toW(eye[0], eye[1], eye[2], _gmP);
+      GLOW.dot(_gmP, 2.6, PAL.warn, 0.98);
+      GLOW.dot(_gmP, 1.2, PAL.white, 0.95);
+      const eA = rotU(sx * 0.98, 0.64, 2.86), eB = rotU(sx * 0.98, 0.44, 2.58);
+      segU(eA, eB, PAL.warn, 0.95, 2.0);
+    }
+
+    // 5. Articulated LOWER JAW (hinges wide open + chin keel + 12 razor-sharp white fangs pointing UP!)
+    const loAng = jOpen * 0.76;
+    const cl = Math.cos(loAng), sl = Math.sin(loAng);
+    const lPivotY = -0.34, lPivotZ = 1.62;
+    const rotL = (x, y, z) => {
+      const dy = y - lPivotY, dz = z - lPivotZ;
+      return [x, lPivotY + dy * cl - dz * sl, lPivotZ + dy * sl + dz * cl];
+    };
+
+    const chinTip  = rotL(0, -0.58, 3.62);
+    const chinBase = [0, -0.78, 1.65];
+    const lGum = [];
+    for (let i = 0; i <= teethN; i++) {
+      const t = (i / teethN) * 2 - 1;
+      const gx = t * 1.08;
+      const gz = 1.68 + (1 - t * t) * 1.88;
+      const gy = -0.22 - (1 - t * t) * 0.08;
+      lGum.push(rotL(gx, gy, gz));
+    }
+    segU(chinBase, chinTip, cBody, 0.92, 2.1);
+    segU(lGum[0], chinTip, cBody, 0.84, 1.8);
+    segU(lGum[teethN], chinTip, cBody, 0.84, 1.8);
+    segU(uGum[0], lGum[0], cThroat, 0.88, 1.9);
+    segU(uGum[teethN], lGum[teethN], cThroat, 0.88, 1.9);
+
+    for (let i = 0; i < teethN; i++) {
+      segU(lGum[i], lGum[i + 1], cThroat, 0.92, 2.1);
+      if (i % 3 === 0) segU(lGum[i], chinTip, cBody, 0.54, 1.2);
+      const t0 = ((i + 0.14) / teethN) * 2 - 1;
+      const t1 = ((i + 0.86) / teethN) * 2 - 1;
+      const tm = ((i + 0.50) / teethN) * 2 - 1;
+      const toothLen = 0.40 + (1 - tm * tm) * 0.32;
+      const b0 = rotL(t0 * 1.06, -0.22 - (1 - t0 * t0) * 0.08, 1.70 + (1 - t0 * t0) * 1.84);
+      const b1 = rotL(t1 * 1.06, -0.22 - (1 - t1 * t1) * 0.08, 1.70 + (1 - t1 * t1) * 1.84);
+      const tip = rotL(tm * 0.98, -0.22 - (1 - tm * tm) * 0.08 + toothLen, 1.66 + (1 - tm * tm) * 1.78);
+      segU(b0, tip, cTooth, 0.98, 2.1);
+      segU(b1, tip, cTooth, 0.98, 2.1);
+    }
+
+    // 6. Five Gill Slits per side + Iconic Tall Swept Dorsal Fin + Huge Pectoral Fins + Crescent Tail!
+    for (const sx of [-1, 1]) {
+      for (let g = 0; g < 5; g++) {
+        const gz = 1.48 - g * 0.20;
+        seg(sx * 1.32, 0.34, gz, sx * 1.30, -0.32, gz - 0.08, cThroat, 0.72, 1.45);
+      }
+      seg(sx * 1.28, -0.34, 0.78, sx * 3.55, -1.18, -0.58, cFin, 0.90, 2.0);
+      seg(sx * 3.55, -1.18, -0.58, sx * 1.18, -0.48, -0.78, cFin, 0.82, 1.75);
+      seg(sx * 1.24, -0.40, 0.10, sx * 2.65, -0.86, -0.46, cBody, 0.58, 1.2);
+      seg(sx * 0.76, -0.50, -1.75, sx * 1.62, -0.92, -2.55, cFin, 0.72, 1.45);
+      seg(sx * 1.62, -0.92, -2.55, sx * 0.58, -0.44, -2.55, cFin, 0.65, 1.3);
+    }
+
+    seg(0, 1.12, 0.62, 0, 2.95, -0.72, cFin, 0.95, 2.3);
+    seg(0, 2.95, -0.72, 0, 1.35, -0.82, cFin, 0.88, 1.9);
+    seg(0, 1.35, -0.82, 0, 0.96, -1.05, cFin, 0.82, 1.7);
+    seg(0, 1.08, -0.15, 0, 2.15, -0.68, cBody, 0.55, 1.2);
+    seg(0, 0.44, -2.75, 0, 0.98, -3.28, cFin, 0.72, 1.4);
+    seg(0, 0.98, -3.28, 0, 0.34, -3.38, cFin, 0.65, 1.3);
+
+    seg(0, 0.18, -4.15, 0, 2.48, -5.65, cFin, 0.94, 2.2);
+    seg(0, 2.48, -5.65, 0, 0.12, -4.85, cFin, 0.84, 1.8);
+    seg(0, 0.12, -4.85, 0, -1.72, -5.35, cFin, 0.88, 2.0);
+    seg(0, -1.72, -5.35, 0, -0.16, -4.15, cFin, 0.90, 2.0);
   },
 
   drawCCIP() {

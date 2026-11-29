@@ -300,7 +300,6 @@ class EnemyForce extends Force {
     s.plane.trail.reset(s.pos);
     SFX.tailAlert();
     GAME.pushFeed(`⚠ НА ХВОСТЕ: ${s.name} — ЗАХОДИТ НА ПУШКУ!`, 'boss');
-    GAME.spawnEvasionCorridor(true);
     return true;
   }
 

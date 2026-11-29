@@ -1279,7 +1279,7 @@
         HUD.menu.root.classList.remove('hide');
         HUD.updateMenu();
       } else if (openedFrom === 'pause' && GAME.state === 'play') {
-        if (!GAME.alive) HUD.showModal('БОРТ УНИЧТОЖЕН', true);
+        if (!GAME.alive) HUD.showModal(GAME.deathTitle || 'БОРТ УНИЧТОЖЕН', true);
         else if (GAME.paused) HUD.showModal('ПАУЗА', false);
       }
     }
