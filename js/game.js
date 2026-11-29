@@ -1282,6 +1282,7 @@ const GAME = {
 
     this.syncPlayerPose();
     AUD.combat = true; AUD.holdUntil = 0; AUD.heavy = 0.45;
+    if (ENEMIES.resetDirector) ENEMIES.resetDirector();
     if (ENEMIES.alive < 2) { ENEMIES.wasFighting = true; ENEMIES.near = true; ENEMIES.waveT = 1.0; }
 
     HUD.applyState();

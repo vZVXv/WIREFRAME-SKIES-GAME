@@ -73,17 +73,36 @@ function shipHullY(e) {
 }
 const SHIP_MG_MISS_P = 0.40; // 40% шанс, что даже наведённая пуля корабля пролетит мимо
 const AA_MAX = 4;          // AA streams per beat (the tracer pool is a ring: more would cut live streams short)
-const UNTOUCHED_MAX = 5;   // no new wave while this many enemies nobody has gone for yet are around (× density over 100%)
+const UNTOUCHED_MAX = 5;       // legacy total fallback
+const UNTOUCHED_AIR_MAX = 4;   // separate cap for untouched air contacts (× density over 100%)
+const UNTOUCHED_SURF_MAX = 4;  // separate cap for untouched ground/sea contacts (× density over 100%)
 const ACE_P = 0.15, ACE_CALLSIGNS = ['ТЕНЬ', 'ВОРОН', 'СПЕКТР', 'КОЧЕВНИК', 'ПРИЗРАК', 'ШАКАЛ', 'БОГОМОЛ', 'БАНШИ', 'КОЙОТ', 'ГИДРА'];
 const RIVAL_SEP_R = 24, RIVAL_SEP_K = 1.5;
 
 const _e = new V3(), _e2 = new V3(), _r = new V3(), _q = new V3(), _b = new V3(), _rs = new V3();
 
 class EnemyForce extends Force {
-  constructor() { super(ENEMY_TYPES, 'enemy'); this.waveT = 0; this.fireT = 3; this.missiles = 0; this.wasFighting = false; this.near = false; }
+  constructor() {
+    super(ENEMY_TYPES, 'enemy');
+    this.waveT = 0; this.fireT = 3; this.missiles = 0; this.wasFighting = false; this.near = false;
+    this.breatherT = 0; this.lastDomain = ''; this.domainStreak = 0;
+  }
   get cap() { return Math.round(clamp(16 * CFG.density / 100, 0, 36)); }
   makeAce(s) { s.ace = true; s.hp += 1; }
-  onGone(e) { for (const p of SQUAD.planes) if (p.target === e) SQUAD.release(p); }
+  resetDirector() {
+    this.breatherT = 0;
+    this.lastDomain = '';
+    this.domainStreak = 0;
+  }
+  onBossDefeated() {
+    const p = this.getPaceContext();
+    this.breatherT = rand(6.2, 8.2) * clamp(p.cdMul, 0.78, 1.12);
+    this.waveT = Math.max(this.waveT, this.breatherT);
+  }
+  onGone(e) {
+    for (const p of SQUAD.planes) if (p.target === e) SQUAD.release(p);
+    if (e.ty.boss && e.downed) this.onBossDefeated();
+  }
   spawn(type, pos, heading, name) {
     const s = super.spawn(type, pos, heading, name);
     if (!s) return null;
@@ -123,46 +142,176 @@ class EnemyForce extends Force {
     return s;
   }
 
+  /* ---- AI Director: Speed-Scaled Pacing, Sortie Escalation & Soft Aircraft/Loadout Role Bias ---- */
+  getPaceContext() {
+    const inPlay = typeof GAME !== 'undefined' && GAME.state === 'play';
+    const p0 = (typeof SQUAD !== 'undefined' && SQUAD.planes) ? SQUAD.planes[0] : null;
+    const baseSpd = typeof AERO_CRUISE !== 'undefined' ? AERO_CRUISE : 32;
+    const curSpd = (inPlay && p0 && p0.speed > 5) ? p0.speed : baseSpd;
+    const spdRatio = clamp(curSpd / baseSpd, 0.65, 2.25);
+    // Slow A-10C gets closer spawns (~0.80x); hypersonic SR-72/MiG-31B gets farther forward spawns (~1.42x) & faster wave cadence
+    const distMul = clamp(0.76 + (spdRatio - 0.75) * 0.42, 0.78, 1.46);
+    const kills = inPlay ? (GAME.kills || 0) : 0;
+    const bossKills = inPlay ? (GAME.bossKills || 0) : 0;
+    const esc = inPlay ? clamp(kills / 45 + bossKills * 0.22, 0, 1.0) : 0;
+    const bossActiveMul = (typeof BOSSES !== 'undefined' && BOSSES.boss) ? 1.25 : 1.0;
+    const cdMul = clamp(1.16 - (spdRatio - 0.80) * 0.34, 0.56, 1.22) * lerp(1.06, 0.80, esc) * bossActiveMul;
+    return { inPlay, spdRatio, distMul, cdMul, esc };
+  }
+
+  getPlayerRoleBias() {
+    if (typeof GAME === 'undefined' || GAME.state !== 'play' || !GAME.aircraft) {
+      return { airProb: 0.50, highSpeedAir: false, strikeBias: false };
+    }
+    const ac = GAME.aircraft;
+    const id = ac.id;
+    let acBias = 0;
+    if (id === 'a10' || id === 'f117' || id === 'b2') acBias = -0.12;
+    else if (id === 'f35') acBias = -0.05;
+    else if (id === 'mig31' || id === 'sr72') acBias = 0.14;
+    else if (id === 'f22' || id === 'su35' || id === 'su57' || id === 'shinden' || id === 'mirage') acBias = 0.06;
+
+    let a2aScore = 0, a2gScore = 0;
+    const loadout = GAME.loadout || [];
+    for (let i = 0; i < loadout.length; i++) {
+      const wid = loadout[i];
+      if (!wid || typeof WEAPON_BY_ID === 'undefined') continue;
+      const w = WEAPON_BY_ID[wid];
+      if (!w) continue;
+      if (w.cat === 'bomb') a2gScore += 1.2;
+      else if (w.cat === 'msl') {
+        if ((w.splash || 0) > 0) a2gScore += 1.0;
+        else a2aScore += 1.0;
+      } else if (w.id === 'rktl') {
+        a2gScore += 0.8;
+      } else {
+        a2aScore += 0.5;
+        a2gScore += 0.5;
+      }
+    }
+    let loadBias = 0;
+    if (a2aScore + a2gScore > 0.01) {
+      loadBias = ((a2aScore - a2gScore) / (a2aScore + a2gScore)) * 0.16;
+    } else if (!(ac.gun && ac.gun.heavy)) {
+      loadBias = 0.05;
+    }
+
+    // Soft shift (~32/68 to ~72/28): never removes any enemy domain, only favors matching targets!
+    const airProb = clamp(0.50 + acBias + loadBias, 0.32, 0.72);
+    const highSpeedAir = (id === 'mig31' || id === 'sr72') || airProb >= 0.64;
+    const strikeBias   = (id === 'a10' || id === 'f117' || id === 'b2') || airProb <= 0.40;
+    return { airProb, highSpeedAir, strikeBias };
+  }
+
+  findSurfaceSpot(baseDist) {
+    const s = Math.random() < 0.5 ? 1 : -1;
+    const offsets = [0, 130 * s, -130 * s, 235 * s, -235 * s];
+    const d0 = clamp(baseDist, 300, FAR_BEHIND - 150);
+    let fallbackGround = null, fallbackSea = null;
+    for (let i = 0; i < offsets.length; i++) {
+      const lat = offsets[i] + rand(-38, 38);
+      const dist = clamp(d0 + rand(-55, 55), 290, FAR_BEHIND - 140);
+      const x = ROUTE.pos.x + ROUTE.fwd.x * dist + ROUTE.right.x * lat;
+      const z = ROUTE.pos.z + ROUTE.fwd.z * dist + ROUTE.right.z * lat;
+      const land = TERRAIN.land(x, z);
+      if (land > 0.04) {
+        if (i === 0) return { cls: 'ground', x, z };
+        if (!fallbackGround) fallbackGround = { cls: 'ground', x, z };
+      } else if (land < -0.06) {
+        if (i === 0) return { cls: 'sea', x, z };
+        if (!fallbackSea) fallbackSea = { cls: 'sea', x, z };
+      }
+    }
+    if (fallbackGround && fallbackSea) return Math.random() < 0.5 ? fallbackGround : fallbackSea;
+    return fallbackGround || fallbackSea || null;
+  }
+
   /* ---- waves ---- */
-  wave() {
+  wave(opts) {
     const n0 = this.list.length, room = this.cap - this.alive; if (room <= 0) return 0;
     const heavy = AUD.heavy, k = this.near ? 0.75 : 1; this.near = false;
-    _e.copy(ROUTE.pos).addScaledVector(ROUTE.fwd, rand(380, 620) * k).addScaledVector(ROUTE.right, rand(-260, 260));
-    const land = TERRAIN.land(_e.x, _e.z), groundOk = land > 0.03, seaOk = land < -0.06;
-    const airP = groundOk || seaOk ? 0.50 : 1;
-    if (Math.random() < airP) this.airGroup(Math.min(room, randi(2, 3 + Math.round(heavy * 2))), k);
-    else if (seaOk) {
-      const h = rand(0, TAU), cv = room > 1 && Math.random() < 0.25 ? this.seaGroup(_e, 1, ['carrier'], 20, h) : 0;
-      this.seaGroup(_e, Math.min(room - cv, randi(1, 3)), ['frigate', 'destroyer'], 70, h);
+    const pace = this.getPaceContext();
+    const role = this.getPlayerRoleBias();
+    const allowAir  = !opts || opts.allowAir  !== false;
+    const allowSurf = !opts || opts.allowSurf !== false;
+
+    const surfSpot = allowSurf ? this.findSurfaceSpot(rand(370, 540) * k * pace.distMul) : null;
+    let airP;
+    if (!allowAir && surfSpot) airP = 0;
+    else if (!allowSurf || !surfSpot) airP = 1;
+    else {
+      airP = role.airProb;
+      if (this.domainStreak >= 3) airP = clamp(airP + (this.lastDomain === 'air' ? -0.16 : 0.16), 0.24, 0.78);
     }
-    else this.groundGroup(_e, Math.min(room, randi(3, 5 + Math.round(heavy * 2))), ['sam', 'aagun', 'tank', 'radar'], 45);
+
+    const pickAir = Math.random() < airP;
+    if (pickAir) {
+      const airN = Math.min(room, randi(2, 3 + Math.round(heavy * 1.4 + pace.esc * 1.6)));
+      this.airGroup(airN, k, pace, role);
+    } else if (surfSpot.cls === 'sea') {
+      _e.set(surfSpot.x, 0, surfSpot.z);
+      const h = rand(0, TAU);
+      const cvChance = clamp(0.22 + pace.esc * 0.14 + (role.strikeBias ? 0.08 : 0), 0.20, 0.45);
+      const cv = room > 1 && Math.random() < cvChance ? this.seaGroup(_e, 1, ['carrier'], 20, h) : 0;
+      const escN = Math.min(room - cv, randi(1, 2 + Math.round(pace.esc * 1.5)));
+      this.seaGroup(_e, escN, ['frigate', 'destroyer'], 70, h);
+    } else {
+      _e.set(surfSpot.x, 0, surfSpot.z);
+      const gndN = Math.min(room, randi(3, 4 + Math.round(heavy * 1.4 + pace.esc * 2.0)));
+      this.groundGroup(_e, gndN, ['sam', 'aagun', 'tank', 'radar'], 45);
+    }
+
+    const dom = pickAir ? 'air' : 'surface';
+    if (dom === this.lastDomain) this.domainStreak++;
+    else { this.lastDomain = dom; this.domainStreak = 1; }
     return this.list.length - n0;
   }
 
-  airGroup(n, k = 1) {
+  airGroup(n, k = 1, paceIn, roleIn) {
+    const pace = paceIn || this.getPaceContext();
+    const role = roleIn || this.getPlayerRoleBias();
     const lvl = (typeof PROGRESSION !== 'undefined' && typeof GAME !== 'undefined' && GAME.state === 'play') ? PROGRESSION.level : 1;
     let type = null;
     if (lvl >= 3) {
-      const rivalChance = lvl >= 6 ? 0.58 : lvl >= 4 ? 0.45 : 0.34;
+      let rivalChance = (lvl >= 6 ? 0.56 : lvl >= 4 ? 0.44 : 0.34) + pace.esc * 0.12;
+      if (role.highSpeedAir) rivalChance += 0.08;
+      else if (role.strikeBias) rivalChance -= 0.10;
+      rivalChance = clamp(rivalChance, 0.20, 0.74);
       const eligible = RIVAL_KEYS.filter(rk => (ENEMY_TYPES[rk].minLvl || 3) <= lvl);
       if (eligible.length && Math.random() < rivalChance) {
         type = wpick(eligible.map(rk => ({ k: rk, w: ENEMY_TYPES[rk].w }))).k;
       }
     }
     if (!type) {
-      type = wpick(['fighter', 'bomber', 'attacker', 'transport', 'heli'].map(kk => ({ k: kk, w: ENEMY_TYPES[kk].w }))).k;
+      const airKinds = ['fighter', 'bomber', 'attacker', 'transport', 'heli'].map(kk => {
+        let w = ENEMY_TYPES[kk].w;
+        if (role.highSpeedAir) {
+          if (kk === 'bomber') w *= 1.60;
+          else if (kk === 'transport') w *= 1.30;
+          else if (kk === 'fighter') w *= 1.15;
+          else if (kk === 'heli') w *= 0.45;
+        } else if (role.strikeBias) {
+          if (kk === 'heli') w *= 1.45;
+          else if (kk === 'attacker') w *= 1.35;
+          else if (kk === 'bomber') w *= 1.15;
+        }
+        return { k: kk, w };
+      });
+      type = wpick(airKinds).k;
     }
 
     const ty = ENEMY_TYPES[type];
-    const ahead = (type === 'heli' ? rand(300, 450) : rand(500, 740)) * k;
-    _e.copy(ROUTE.pos).addScaledVector(ROUTE.fwd, ahead).addScaledVector(ROUTE.right, rand(-300, 300));
+    const baseAhead = (type === 'heli' ? rand(290, 430) : rand(460, 680)) * k * pace.distMul;
+    const ahead = clamp(baseAhead, 260, FAR_BEHIND - 115);
+    _e.copy(ROUTE.pos).addScaledVector(ROUTE.fwd, ahead).addScaledVector(ROUTE.right, rand(-280, 280));
     _e.y = TERRAIN.height(_e.x, _e.z) + rand(ty.alt[0], ty.alt[1]);
 
     const toward = Math.atan2(ROUTE.pos.x - _e.x, ROUTE.pos.z - _e.z) + rand(-0.45, 0.45);
     _r.set(Math.cos(toward), 0, -Math.sin(toward)); _b.set(Math.sin(toward), 0, Math.cos(toward));
 
     const isRival = !!ty.rival;
-    const ace = isRival ? (Math.random() < 0.28) : ((type === 'fighter' || type === 'attacker') && Math.random() < ACE_P);
+    const aceP = isRival ? clamp(0.26 + pace.esc * 0.12, 0.26, 0.44) : clamp(ACE_P + pace.esc * 0.08, ACE_P, 0.28);
+    const ace = isRival ? (Math.random() < aceP) : ((type === 'fighter' || type === 'attacker') && Math.random() < aceP);
     const callsign = isRival ? pick(RIVAL_CALLSIGNS) : (ace ? pick(ACE_CALLSIGNS) : pick(ty.names));
     const count = Math.min(n, ty.pack || 4);
 
@@ -182,7 +331,7 @@ class EnemyForce extends Force {
     const n = ty.boss ? 1 : clamp(Math.round(count || 1), 1, 6);
 
     // Ensure combat mode is active so spawned enemies engage immediately
-    AUD.combat = true; AUD.holdUntil = 0; this.wasFighting = true;
+    AUD.combat = true; AUD.holdUntil = 0; this.wasFighting = true; this.breatherT = 0;
 
     // Guarantee pool slot capacity during debug stress tests
     const pool = this.slots[type] || [];
@@ -324,14 +473,29 @@ class EnemyForce extends Force {
 
   update(dt) {
     const fighting = AUD.fighting;
-    if (fighting && !this.wasFighting) { this.waveT = rand(4, 6); this.near = true; }
+    if (fighting && !this.wasFighting) { this.waveT = rand(3.5, 5.2); this.near = true; }
     this.wasFighting = fighting;
     if (fighting && CFG.density > 0) {
-      this.waveT -= dt; if (CFG.bossEvery > 0) BOSSES.t += dt;
-      const want = Math.max(3, Math.round(this.cap * (0.45 + AUD.heavy * 0.4))), k = Math.max(0.3, CFG.density / 100);
-      if (this.waveT <= 0 && this.alive < want && this.untouched() < UNTOUCHED_MAX * Math.max(1, CFG.density / 100)) {
-        if (!this.near && BOSSES.due() && BOSSES.wave()) this.waveT = rand(10, 14) / k;
-        else { this.wave(); this.waveT = rand(5, 9) / k; }
+      const pace = this.getPaceContext();
+      if (this.breatherT > 0) this.breatherT = Math.max(0, this.breatherT - dt);
+      const emptyBoost = (this.alive === 0 && this.breatherT <= 0 && pace.inPlay) ? 1.85 : 1.0;
+      this.waveT -= dt * emptyBoost;
+      if (CFG.bossEvery > 0 && this.breatherT <= 0) BOSSES.t += dt;
+
+      const densOver = Math.max(1, CFG.density / 100);
+      const k = Math.max(0.3, CFG.density / 100);
+      const wantFrac = clamp(0.42 + AUD.heavy * 0.28 + pace.esc * 0.20, 0.40, 0.90);
+      const want = Math.max(3, Math.round(this.cap * wantFrac));
+      const airFree  = this.untouched('air')     < UNTOUCHED_AIR_MAX  * densOver;
+      const surfFree = this.untouched('surface') < UNTOUCHED_SURF_MAX * densOver;
+
+      if (this.breatherT <= 0 && this.waveT <= 0 && this.alive < want && (airFree || surfFree)) {
+        if (!this.near && BOSSES.due() && BOSSES.wave()) {
+          this.waveT = rand(10, 14) / k;
+        } else {
+          this.wave({ allowAir: airFree, allowSurf: surfFree });
+          this.waveT = (rand(4.8, 8.2) * pace.cdMul) / k;
+        }
       }
     }
     if (fighting) this.fireT = Math.max(-1, this.fireT - dt);
@@ -435,10 +599,12 @@ class EnemyForce extends Force {
     }
   }
 
-  untouched() {
+  untouched(domain) {
     let n = 0;
     for (const e of this.list) {
       if (!e.alive || e.hurt || e.chasers || e.incoming) continue;
+      if (domain === 'air' && e.ground) continue;
+      if (domain === 'surface' && !e.ground) continue;
       if (e.plane && _q.subVectors(e.pos, SQUAD.anchor).lengthSq() > 300 * 300 && _q.dot(e.plane.dir) > 0) continue;
       n++;
     }
